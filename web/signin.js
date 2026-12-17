@@ -461,7 +461,8 @@ const WindlineAuth = (() => {
     } else if (action === "restart") {
       begin(attempt.provider);
     } else if (action === "copy") {
-      navigator.clipboard?.writeText(target.dataset.text).then(() => wl()?.toast("Copied")).catch(() => {});
+      if (!navigator.clipboard) wl()?.toast("Clipboard access is unavailable. Copy the code manually.");
+      else navigator.clipboard.writeText(target.dataset.text).then(() => wl()?.toast("Copied")).catch(() => wl()?.toast("Couldn’t copy the code"));
     } else if (action === "sso") {
       sso();
     } else if (action === "retry") {

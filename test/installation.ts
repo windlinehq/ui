@@ -51,11 +51,11 @@ const viewerPermissionNodes = [
   settingsPermissions.write("windline-agent"),
 ];
 
-async function freeLoopbackPort(): Promise<number> {
+async function freeLoopbackPort(host = "127.0.0.1"): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolveListen, reject) => {
     server.once("error", reject);
-    server.listen({ host: "127.0.0.1", port: 0 }, () => resolveListen());
+    server.listen({ host, port: 0 }, () => resolveListen());
   });
   const address = server.address();
   if (!address || typeof address === "string") {
@@ -135,10 +135,19 @@ function runLocalCli(home: string, args: string[], input = ""): void {
   }
 }
 
-function writeConfig(home: string, workspace: string, port: number): Promise<void> {
+type TestListener = {
+  host?: "127.0.0.1" | "127.0.0.2";
+  hostnames?: string[];
+  tls?: { certFile: string; keyFile: string };
+};
+
+function writeConfig(home: string, workspace: string, port: number, network: TestListener): Promise<void> {
   const config = [
     "[windline-ui]",
     `port = ${port}`,
+    ...(network.host ? [`host = ${JSON.stringify(network.host)}`] : []),
+    ...(network.hostnames ? [`hostnames = ${JSON.stringify(network.hostnames)}`] : []),
+    ...(network.tls ? [`tls = { certFile = ${JSON.stringify(network.tls.certFile)}, keyFile = ${JSON.stringify(network.tls.keyFile)} }`] : []),
     `fileRoots = [${JSON.stringify(workspace)}]`,
     "",
     "[windline-agent]",
@@ -186,21 +195,21 @@ async function enrollLocalUser(home: string, userId: string, username: string, p
  * Creates an isolated local install with the real sibling plugins and test-only
  * inference. The home and credentials live until close() removes the fixture.
  */
-export async function installation(): Promise<Installation> {
+export async function installation(network: TestListener = {}): Promise<Installation> {
   const home = await mkdtemp(join(tmpdir(), "windline-ui-installation-"));
   let activeCore: Core | undefined;
   try {
     await ensureHome(home);
     const workspace = join(home, "workspace");
     await seedWorkspace(workspace);
-    const port = await freeLoopbackPort();
+    const port = await freeLoopbackPort(network.host);
     await Promise.all([
       writeSiblingPlugin(home, "localauth"),
       writeSiblingPlugin(home, "agent"),
       writeSiblingPlugin(home, "ui"),
       writeInferencePlugin(home),
     ]);
-    await writeConfig(home, workspace, port);
+    await writeConfig(home, workspace, port, network);
 
     const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
     const userId = `viewer-${suffix}`;
@@ -250,7 +259,7 @@ export async function installation(): Promise<Installation> {
     const fixture: Installation = {
       core,
       home,
-      url: `http://127.0.0.1:${port}`,
+      url: `${network.tls ? "https" : "http"}://${network.host ?? "127.0.0.1"}:${port}`,
       username,
       password,
       userId,

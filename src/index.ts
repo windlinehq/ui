@@ -6,6 +6,7 @@ import manifest from "../windline.json";
 import { assets } from "./assets";
 import { Auth } from "./auth";
 import { Events } from "./events";
+import { listener, loadTls } from "./listener";
 import { settings } from "./settings";
 import { ClientError, dispatch } from "./agent";
 
@@ -21,14 +22,14 @@ const mutations = new Set([
 ]);
 
 async function start(ctx: PluginContext) {
+  const network = listener(ctx.config);
+  const tls = await loadTls(ctx.config);
   const files = await assets();
   const auth = new Auth(ctx);
   const events = new Events();
-  const hostname = "127.0.0.1";
   async function handle(req: Request, port: number) {
     const url = new URL(req.url);
-    const host = req.headers.get("host");
-    if (host !== hostname + ":" + port && host !== "localhost:" + port) return error("Invalid host.", 403);
+    if (!network.accepts(url, req.headers.get("host"), port)) return error("Invalid host.", 403);
     if (!url.pathname.startsWith("/api/")) {
       const asset = files.get(url.pathname);
       return asset && req.method === "GET" ? asset(req) : error("Not found.", 404);
@@ -38,7 +39,7 @@ async function start(ctx: PluginContext) {
     if (
       !callback &&
       (req.method !== "POST" ||
-        req.headers.get("origin") !== "http://" + host ||
+        req.headers.get("origin") !== url.origin ||
         req.headers.get("content-type")?.split(";")[0] !== "application/json")
     )
       return error("Invalid request origin or format.", 403);
@@ -71,7 +72,8 @@ async function start(ctx: PluginContext) {
 
   try {
     const server = Bun.serve({
-      hostname,
+      hostname: network.hostname,
+      tls,
       port: Number(ctx.config.port ?? 7418),
       idleTimeout: 0,
       maxRequestBodySize: 74 * 1024 * 1024,
@@ -101,7 +103,9 @@ async function start(ctx: PluginContext) {
         return res;
       },
     });
-    ctx.log(`Listening on http://${hostname}:${server.port}`);
+    ctx.log(`Listening on ${server.url.origin}`);
+    if (!tls && !network.loopback)
+      ctx.log("HTTP sends passwords and session cookies in cleartext. Use HTTPS or an encrypted private network.");
     return {
       events,
       async close() {

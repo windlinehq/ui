@@ -1,6 +1,6 @@
 # Windline UI
 
-A loopback web surface for Windline Core. It discovers sign-in methods through `auth@1`, works with projects and conversations through `agent@1`, and renders each installed `settings@1` provider’s schema. The browser uses the approved Windline shell, IBM Plex Sans, Monaspace Neon, and the local brand and icon assets.
+A web interface for Windline Core that listens on loopback by default. It discovers sign-in methods through `auth@1`, works with projects and conversations through `agent@1`, and renders each installed `settings@1` provider’s schema. The browser uses the approved Windline shell, IBM Plex Sans, Monaspace Neon, and the local brand and icon assets.
 
 ## Install from source
 
@@ -18,7 +18,7 @@ mkdir "$plugin" &&
   ln -s "$PWD/node_modules" "$plugin/node_modules"
 ```
 
-Keep the checkout and its dependencies in place. Core looks for a real plugin directory. The plugin builds its browser bundle at startup. For development, copy changed source and web files into the installed directory and restart the runtime. Use the isolated tests below to run directly from source.
+Keep the checkout and its dependencies in place. With Core at `df8d551` or later you can also run `windline plugin install --local . --symlink` instead of copying the plugin. The plugin builds its browser bundle at startup. For development, copy changed source and web files into the installed directory and restart the runtime. Use the isolated tests below to run directly from source.
 
 Follow the setup guides for [Agent](https://github.com/windlinehq/agent), your chosen harness, and [localauth](https://github.com/windlinehq/localauth). Have the operator set up the Agent service principal and configure the harness credentials. With localauth installed, provision a new local user once.
 
@@ -68,7 +68,39 @@ Open [Windline](http://127.0.0.1:7418/) and sign in with username `alice`. Choos
 
 ## Configuration
 
-Both UI keys are optional in the home’s `config.toml`. The default port is 7418. Port 0 chooses an available port and logs it. The listener binds to IPv4 loopback only and accepts the matching localhost or 127.0.0.1 host and port. Keep it local. Public hosting and forwarded origins are unsupported.
+### Network access
+
+All UI settings are optional. The default is `http://127.0.0.1:7418`. Loopback also accepts `localhost`. Port 0 picks an available port and logs it.
+
+For LAN access, set `host` to a private IP assigned to this machine. The UI listens on **one address**. Switching addresses replaces the loopback listener. On a trusted network you can enable HTTP explicitly by setting the host alone.
+
+```sh
+windline config set windline-ui host '"10.10.1.5"'
+windline config validate
+windline service restart
+```
+
+In this example, open `http://10.10.1.5:7418` from a device on the LAN. **Plain HTTP leaves credentials and session cookies unencrypted.** Prefer HTTPS or an encrypted private network. Restrict firewall access to trusted devices and keep the port off the public internet. Some browser features such as clipboard access require a secure context.
+
+For Tailscale, use the machine's Tailscale IP as `host`. Set `hostnames` to authorize additional exact DNS names such as the machine’s full MagicDNS name. DNS must already point to the bound address. The server accepts loopback, private IPv4, the shared IPv4 range used by Tailscale, and unique local IPv6 addresses. Wildcard and public binds are rejected.
+
+### HTTPS
+
+Use a PEM certificate chain trusted by your devices that covers the DNS name or IP you open. Keep the unencrypted PEM private key readable only by the service account, outside any shared workspace. Set both absolute file paths in the same `tls` table. This example uses the home's `config.toml`.
+
+```toml
+[windline-ui]
+host = "100.75.1.1"
+port = 7418
+hostnames = ["box.example.ts.net"]
+tls = { certFile = "/etc/windline/box.crt", keyFile = "/etc/windline/box.key" }
+```
+
+Restart the service and open `https://box.example.ts.net:7418`. Reload renewed certificates with `windline service restart`. A missing or invalid certificate or key prevents the UI from starting. Check the startup log after a restart. Use `windline config unset windline-ui host` to return to loopback. Remove `tls` and `hostnames` as well to restore the default HTTP origin.
+
+The UI validates the request host, port and scheme and requires same-origin API submissions. Forwarded headers cannot override these checks. Public hosting and TLS termination at a reverse proxy are unsupported.
+
+### File viewer
 
 ```toml
 [windline-ui]
@@ -83,7 +115,7 @@ Disk reads are disabled by default. On Linux with procfs, a file must be a singl
 
 ## Operation and recovery
 
-- Sign-in uses provider forms, additional challenges, redirects, and device codes. Redirect providers must accept the loopback callback and return their parameters by GET. Only opaque handles go in HttpOnly cookies. Expiry, revocation, logout and plugin shutdown invalidate access. Restarting the UI requires signing in again.
+- Sign-in uses provider forms, additional challenges, redirects, and device codes. Redirect providers must accept the callback at the browser’s origin under `/api/auth/callback` and return their parameters by GET. Only opaque handles go in HttpOnly cookies. Expiry, revocation, logout and plugin shutdown invalidate access. Restarting the UI requires signing in again.
 - Ctrl/⌘ K opens search, Ctrl/⌘ B toggles the sidebar, Alt ↑ goes to a parent session, and Shift Enter inserts a line break. Use the history filters to restore an archived session. Editing brings a prompt and its attachments back to the composer. Rewinding changes conversation history and leaves workspace files alone.
 - Text drafts and project selection are saved per account in tab session storage. Preferences are local to the browser. Draft file bytes are memory-only and disappear on reload. Sending uploads up to 10 files, 20 MiB each and 50 MiB total. Provider limits may be lower. Sent files load from Agent by session, message, and blob ID.
 - A fetch event stream carries coalesced direct deltas to the submitting owner. On reconnect the UI reconciles Agent history, run status, queue, and pending interactions. A running turn can replay up to four million serialized characters while the same UI process is alive. Other surfaces and shared sessions rely on Agent’s committed messages and events. Agent cancels pending interactions when it restarts.
@@ -92,7 +124,7 @@ Disk reads are disabled by default. On Linux with procfs, a file must be a singl
 
 ## Development and verification
 
-The integration suite expects sibling `core`, `agent`, and `localauth` checkouts with dependencies installed. Build the sibling SDK first. Browser checks also use Node and Chromium.
+The HTTPS test generates a temporary certificate with the OpenSSL CLI. The integration suite expects sibling `core`, `agent`, and `localauth` checkouts with dependencies installed. Build the sibling SDK first. Browser checks also use Node and Chromium.
 
 ```sh
 (cd ../agent && bun install)
