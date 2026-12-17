@@ -1,0 +1,85 @@
+#connection {
+  position: fixed;
+  z-index: 150;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 13px;
+  padding: 6px 12px;
+  background: var(--solid);
+  color: var(--on-solid);
+  border-radius: var(--r-control);
+}
+.earlier {
+  display: flex;
+  margin: 0 auto 24px;
+}
+.queued,
+.ask-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0 6px 8px;
+}
+.queued .grow {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--text);
+}
+.ask .answer {
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--bg);
+}
+.ask-wrap {
+  max-height: 35dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.ask .ask-h {
+  white-space: pre-wrap;
+}
+.ask-option {
+  flex-wrap: wrap;
+}
+.ask-option .btn {
+  white-space: normal;
+  height: auto;
+  min-height: 32px;
+}
+@media (max-width: 400px) {
+  .tools:has(.stop) .pick.model {
+    max-width: 95px;
+  }
+}
+
+.workspace-form select {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 5px 9px;
+  margin-top: 6px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  font: inherit;
+}
+
+.peek[data-kind="image"] .peek-body,
+.peek-info {
+  touch-action: pinch-zoom;
+}
+.v-plain {
+  padding: 16px;
+  margin: 0;
+  font: 12px/1.7 var(--mono);
+  white-space: pre;
+}

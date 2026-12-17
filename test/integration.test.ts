@@ -1,0 +1,210 @@
+import { expect, test } from "bun:test";
+import type {
+  PluginContext,
+  Project,
+  Session,
+  Message,
+  ModelInfo,
+  RunRecord,
+  SettingsResult,
+  SessionState,
+} from "@windline/sdk";
+import { join } from "node:path";
+import { writeFile } from "node:fs/promises";
+import { installation } from "./installation";
+
+test("Core, localauth, UI and Agent exchange delegated messages, files and settings", async () => {
+  const site = await installation();
+  const url = new URL(site.url).origin;
+  const cookies = new Map<string, string>();
+  async function post(method: string, body: unknown = {}, origin = url) {
+    const response = await fetch(url + "/api/" + method, {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: {
+        "Content-Type": "application/json",
+        Origin: origin,
+        Cookie: [...cookies.values()].join("; "),
+        "X-Windline-User": encodeURIComponent(site.userId),
+      },
+    });
+    for (const value of response.headers.getSetCookie()) {
+      cookies.set(value.split("=")[0], value.split(";")[0]);
+      expect(value).toContain("HttpOnly");
+    }
+    return response;
+  }
+  async function call<T>(method: string, body?: unknown): Promise<T> {
+    const response = await post(method, body);
+    const raw = await response.text();
+    if (!response.ok) throw new Error(method + " failed (" + response.status + "): " + raw);
+    expect(raw).not.toContain("wld1.");
+    expect(raw).not.toContain("wlt_");
+    expect(raw).not.toContain("challengeId");
+    return JSON.parse(raw);
+  }
+  async function login() {
+    const step = await call<{ attemptId: string }>("auth/begin", { provider: "localauth" });
+    const result = await call<{ userId: string }>("auth/complete", {
+      attemptId: step.attemptId,
+      payload: { username: site.username, password: site.password },
+    });
+    expect(result.userId).toBe(site.userId);
+  }
+  try {
+    expect((await post("workspace")).status).toBe(401);
+    expect((await post("auth/begin", {}, "https://example.org")).status).toBe(403);
+    expect((await fetch(url + "/src/auth.ts")).status).toBe(404);
+    await login();
+    expect((await post("workspace", { delegation: "override" })).status).toBe(400);
+    const workspaceDir = join(site.home, "workspace");
+    const project = await call<Project>("createProject", { name: "Docs", workspaceDir });
+    const other = await call<Project>("createProject", { name: "Archive", workspaceDir });
+    const { models } = await call<{ models: ModelInfo[] }>("workspace");
+    expect(models.length).toBeGreaterThan(0);
+    const model = { provider: models[0].provider, model: models[0].id };
+    const session = await call<Session>("createSession", { projectId: project.id, title: "Review notes", model });
+    const sessionId = session.id;
+    await writeFile(join(workspaceDir, "notes.md"), "Hello");
+    expect(await call("file", { sessionId, path: "notes.md" })).toEqual({ text: "Hello" });
+    expect((await post("file", { sessionId, path: "../config.toml" })).ok).toBeFalse();
+    expect(
+      (await post("sendMessage", { sessionId, triggerContext: {}, parts: [{ type: "text", text: "bypass" }] }))
+        .status,
+    ).toBe(400);
+    const data = Buffer.from("Review this").toString("base64");
+    const sent = await call<{ messageId: string; runId: string }>("sendMessage", {
+      sessionId,
+      parts: [
+        { type: "text", text: "Review these notes" },
+        { type: "file", data, mimeType: "text/plain", name: "notes.txt" },
+      ],
+    });
+    type History = {
+      messages: Message[];
+      runs: RunRecord[];
+      state: SessionState;
+      live: { deltas: unknown[] } | null;
+    };
+    let history = await call<History>("history", { sessionId });
+    const file = history.messages[0].parts.find((p) => p.type === "file")!;
+    expect(file.type).toBe("file");
+    expect(
+      await call("getMessageFile", { sessionId, messageId: sent.messageId, blobId: file.blobId }),
+    ).toMatchObject({ data });
+    let streaming = false;
+    for (let tries = 0; tries < 100; tries++) {
+      if (history.live?.deltas.length) streaming = true;
+      if (history.runs[0]?.endedAt) break;
+      await Bun.sleep(120);
+      history = await call<History>("history", { sessionId });
+    }
+    expect(history.runs[0]?.status).toBe("completed");
+    expect(streaming).toBeTrue();
+    expect(history.messages.some((m) => m.role === "assistant")).toBeTrue();
+    expect(
+      (await call<History>("history", { sessionId, beforeSeq: history.messages[0].seq })).messages,
+    ).toHaveLength(0);
+    // Use a second real Core identity through the public scope, without
+    // granting the browser permission to read anybody else's sessions.
+    const outsider = "other-viewer";
+    site.core.permissions.createUser(outsider);
+    site.core.permissions.grantUserPermission(outsider, "agent.sessions.create");
+    site.core.permissions.grantUserPermission(outsider, "agent.projects.read");
+    const otherLogin = site.core.tokens.mint({ userId: outsider });
+    try {
+      const { fixtureContext } = (await import(join(site.home, "plugins", "windline-ui", "index.ts"))) as {
+        fixtureContext: PluginContext;
+      };
+      const { delegation } = fixtureContext.tokens.signDelegation({
+        token: otherLogin.token,
+        plugin: "windline-agent",
+      });
+      const agent = fixtureContext.scope("agent@1");
+      // Only the test driver can initiate requests, through the fixture
+      // context. The production UI has no endpoint for this operation.
+      const permissions = site.core.permissions;
+      permissions.createUser("interaction-driver");
+      permissions.attachPrincipal("plugin:windline-ui", "interaction-driver");
+      permissions.grantUserPermission("interaction-driver", `agent.sessions.${sessionId}.write`);
+      const pending = agent.call("requestInteraction", {
+        sessionId,
+        kind: "question",
+        prompt: "Choose a file",
+        timeoutMs: 3000,
+        options: [{ id: "notes", label: "Notes" }],
+        operationRef: { kind: "custom", id: "pick" },
+      });
+      let ask;
+      for (let i = 0; i < 20 && !ask; i++) {
+        await Bun.sleep(15);
+        ask = (await call<History>("history", { sessionId })).state.interactions?.[0];
+      }
+      expect(ask?.prompt).toBe("Choose a file");
+      const reply = {
+        sessionId,
+        interactionId: ask!.interactionId,
+        operationRef: ask!.operationRef,
+        selectedOptionId: "notes",
+      };
+      expect(await call("respondToInteraction", reply)).toEqual({ accepted: true });
+      expect(await pending).toMatchObject({ status: "responded", selectedOptionId: "notes" });
+      expect(await call("respondToInteraction", reply)).toEqual({ accepted: false, reason: "duplicate" });
+      const expired = agent.call("requestInteraction", {
+        sessionId,
+        kind: "approval",
+        prompt: "Confirm?",
+        timeoutMs: 60,
+      });
+      const timedOut = (await expired) as { interactionId: string };
+      expect(timedOut).toMatchObject({ status: "timed_out", approved: false });
+      expect(
+        await call("respondToInteraction", { sessionId, interactionId: timedOut.interactionId, approved: true }),
+      ).toEqual({ accepted: false, reason: "expired" });
+      permissions.detachPrincipal("plugin:windline-ui");
+      const hidden = (await agent.call("createSession", {
+        projectId: project.id,
+        title: "Private",
+        delegation,
+      })) as Session;
+      const list = await call<{ sessions: Session[] }>("workspace");
+      expect(list.sessions.map((s) => s.id)).not.toContain(hidden.id);
+      expect((await post("history", { sessionId: hidden.id })).ok).toBeFalse();
+      expect((await post("file", { sessionId: hidden.id, path: "notes.md" })).ok).toBeFalse();
+      await expect(
+        agent.call("getMessageFile", sessionId, sent.messageId, file.blobId, { delegation }),
+      ).rejects.toThrow();
+    } finally {
+      site.core.tokens.revoke(otherLogin.tokenId);
+    }
+    const moved = await call<Session>("updateSession", {
+      sessionId,
+      patch: { projectId: other.id, pinned: true },
+    });
+    expect(moved.projectId).toBe(other.id);
+    expect(moved.metadata?.uiPinned).toBeTrue();
+    const fork = await call<Session>("forkSession", { sessionId });
+    expect(fork.forkedFrom?.sessionId).toBe(sessionId);
+    await call("rewindSession", { sessionId, messageId: sent.messageId });
+    expect((await call<History>("history", { sessionId })).messages).toHaveLength(1);
+    const provider = "windline-agent";
+    const opened = await call<SettingsResult>("settings", { provider, method: "open" });
+    if (!opened.ok) throw new Error(opened.code);
+    const input = { sessionId: opened.snapshot.sessionId, revision: opened.snapshot.revision };
+    const changed = await call<SettingsResult>("settings", {
+      provider,
+      method: "change",
+      input: { ...input, inputId: "queueMode", mode: "live", op: "set", value: "interrupt" },
+    });
+    expect(changed.ok).toBeTrue();
+    await call("settings", { provider, method: "close", input: { sessionId: input.sessionId } });
+    await call("deleteSession", { sessionId: fork.id });
+    await call("auth/logout");
+    expect((await post("workspace")).status).toBe(401);
+    await login();
+    site.core.tokens.revokeProviderTokens({ provider: "localauth", userId: site.userId });
+    expect((await post("workspace")).status).toBe(401);
+  } finally {
+    await site.close();
+  }
+}, 40000);

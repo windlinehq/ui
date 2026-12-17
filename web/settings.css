@@ -1,0 +1,79 @@
+/* Provider-defined settings extend the prototype's line based settings rows. */
+.settings-message { margin: 14px 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.settings-error, .settings-issues, .settings-issue { color: var(--danger); }
+.settings-state { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 42px; padding: 6px 0; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+.settings-state .grow { flex: 1; }
+.settings-state .btn { min-height: 30px; }
+.settings-conflict { color: var(--danger); }
+.settings-issues { padding: 7px 10px; border-left: 2px solid var(--danger); margin: 10px 0; font-size: 12.5px; }
+.settings-issues p { margin: 3px 0; }
+.settings-description { margin: 0 0 8px; color: var(--faint); font-size: 12.5px; }
+.settings-group { margin-top: 26px; }
+.settings-group > .settings-group { margin-top: 20px; }
+.settings-input { align-items: stretch; gap: 6px; }
+.settings-input-label { display: block; font-size: 13.5px; font-weight: 500; }
+.settings-control-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.settings-control-line > :first-child { min-width: 0; }
+.settings-input input:not([type=checkbox]), .settings-input textarea, .settings-input select,
+.settings-field input:not([type=checkbox]), .settings-field textarea, .settings-field select {
+  max-width: 100%; min-height: 32px; padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-control);
+  background: var(--raised); color: var(--text); font: 13px/1.4 var(--sans); color-scheme: light dark;
+}
+.settings-input input[type=text], .settings-input input[type=password], .settings-input textarea,
+.settings-field input[type=text], .settings-field textarea { width: min(100%, 420px); }
+.settings-input textarea, .settings-field textarea { min-height: 76px; resize: vertical; }
+.settings-input select[multiple], .settings-field select[multiple] { min-height: 76px; padding: 4px 6px; }
+.settings-input :is(input, textarea, select):focus-visible, .settings-field :is(input, textarea, select):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.settings-input :is(input, textarea, select)[aria-invalid=true], .settings-field :is(input, textarea, select)[aria-invalid=true] { border-color: var(--danger); }
+.settings-input :is(input, textarea, select):disabled, .settings-field :is(input, textarea, select):disabled { opacity: .55; }
+.settings-number-wrap { display: inline-flex; align-items: center; gap: 2px; }
+.settings-number-wrap input[type=number] { width: min(180px, 42vw); text-align: right; font-variant-numeric: tabular-nums; }
+.settings-switch { margin-left: auto; }
+.settings-input-meta { display: flex; gap: 10px; flex-wrap: wrap; color: var(--faint); font-size: 11.5px; }
+.settings-input-meta > span + span { padding-left: 10px; border-left: 1px solid var(--line); }
+.settings-secret-state { color: var(--faint); font-size: 12px; white-space: nowrap; }
+.settings-object { display: grid; gap: 10px; width: 100%; }
+.settings-field { display: grid; gap: 5px; min-width: 0; }
+.settings-field > label { font-size: 12.5px; font-weight: 500; }
+.settings-field-label { font-size: 12.5px; font-weight: 500; }
+.settings-details { color: var(--muted); font-size: 12px; }
+.settings-details summary { width: fit-content; cursor: pointer; }
+.settings-details p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.settings-list { display: grid; gap: 8px; width: 100%; }
+.settings-list-item { min-width: 0; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.settings-list-item .settings-object { padding: 4px 0; }
+.settings-input .btn.sm { flex: none; min-height: 28px; padding: 0 9px; font-size: 12px; }
+.settings-disabled { color: var(--faint); font-size: 12px; overflow-wrap: anywhere; }
+.settings-issue { margin: 2px 0 0; font-size: 12.5px; }
+.settings-issue span { font: 11.5px var(--mono); color: var(--faint); }
+.settings-display { align-items: flex-start; flex-wrap: wrap; }
+.settings-display > .lab { min-width: 140px; font-size: 13px; font-weight: 500; }
+.settings-display-value { min-width: 0; flex: 1; font-size: 13px; overflow-wrap: anywhere; }
+.settings-display-value > .help { margin-top: 5px; }
+.settings-display-value progress { display: block; width: min(100%, 320px); height: 6px; margin-top: 8px; accent-color: var(--solid); }
+.settings-code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); }
+.settings-tone { display: inline-block; padding: 3px 8px; border-radius: var(--r-control); font-size: 12px; }
+.settings-tone.tone-neutral { background: var(--selected); color: var(--muted); }
+.settings-tone.tone-info { background: var(--selected); color: var(--text); }
+.settings-tone.tone-success { color: var(--text); border: 1px solid var(--line-strong); }
+.settings-tone.tone-warning { color: var(--text); border: 1px solid var(--line-strong); }
+.settings-tone.tone-danger { color: var(--danger); border: 1px solid var(--danger); }
+.settings-kv { display: grid; gap: 6px; margin: 0; }
+.settings-kv > div { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 2fr); gap: 10px; }
+.settings-kv dt { color: var(--faint); }
+.settings-kv dd { margin: 0; overflow-wrap: anywhere; }
+.settings-action { align-items: flex-start; }
+.settings-action .txt { flex: 1; }
+.settings-action .btn { flex: none; }
+.settings-action > .settings-disabled { flex-basis: 100%; margin-top: -8px; }
+
+@media (max-width: 720px) {
+  .settings-state { align-items: flex-start; }
+  .settings-state .grow { flex-basis: 100%; height: 0; }
+  .settings-input .settings-control-line { align-items: flex-start; flex-wrap: wrap; }
+  .settings-input .settings-secret-state { align-self: center; }
+  .settings-display > .lab { flex-basis: 100%; }
+  .settings-display-value { flex-basis: 100%; }
+  .settings-action { flex-wrap: wrap; gap: 8px; }
+  .settings-action .txt { flex-basis: calc(100% - 110px); }
+}

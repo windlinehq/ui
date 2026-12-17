@@ -1,0 +1,235 @@
+import type { AgentScope, PluginContext, SessionState } from "@windline/sdk";
+import { z } from "zod";
+import type { Events } from "./events";
+import { historyReader } from "./history";
+import { readText } from "./files";
+
+const readHistory = historyReader();
+const id = z.string().min(1).max(512);
+const sid = z.string().regex(/^[a-zA-Z0-9_-]{1,256}$/);
+const session = z.strictObject({ sessionId: sid });
+const model = z.strictObject({
+  provider: id,
+  model: id,
+  effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
+  fast: z.boolean().optional(),
+});
+const project = z.strictObject({
+  name: id,
+  workspaceDir: z.string().min(1).max(4096),
+  defaultModel: model.optional(),
+});
+const part = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("text"), text: z.string().max(2_000_000) }),
+  z.strictObject({
+    type: z.literal("file"),
+    name: id.optional(),
+    mimeType: id,
+    data: z.string().min(1).max(27962028),
+  }),
+]);
+const response = session.extend({
+  interactionId: id,
+  runId: id.optional(),
+  operationRef: z.strictObject({ kind: z.enum(["tool_call", "turn", "custom"]), id }).optional(),
+  approved: z.boolean().optional(),
+  selectedOptionId: id.optional(),
+  text: z.string().optional(),
+});
+
+export class ClientError extends Error {}
+
+// There is deliberately no generic browser-to-scope proxy. Construct each
+// call here so browser data can never supply proof, headers or trigger context.
+export async function dispatch(
+  ctx: PluginContext,
+  events: Events,
+  identity: { token: string; userId: string },
+  method: string,
+  body: unknown,
+) {
+  const { token, userId } = identity;
+  const plugin = ctx.scopes.providers("agent@1")[0];
+  if (!plugin) throw new ClientError("Agent is unavailable.");
+  const { delegation } = ctx.tokens.signDelegation({ token, plugin });
+  const auth = { delegation };
+  const handle = ctx.scope("agent@1");
+  const call = <K extends keyof AgentScope>(name: K, ...args: Parameters<NonNullable<AgentScope[K]>>) =>
+    handle.call(name, ...args) as ReturnType<NonNullable<AgentScope[K]>>;
+  const getState = (sessionId: string) => call("getSessionState", sessionId, auth);
+  switch (method) {
+    case "workspace": {
+      const { cursor } = z.strictObject({ cursor: id.optional() }).parse(body);
+      const [projects, models, page] = await Promise.all([
+        cursor ? undefined : call("listProjects", auth),
+        cursor ? undefined : call("listModels", auth).catch(() => []),
+        call("listSessions", { cursor, limit: 150, delegation }),
+      ]);
+      const sessions = await Promise.all(
+        page.sessions.map(async (s) => {
+          const state = await getState(s.id);
+          return { ...s, ...status(state) };
+        }),
+      );
+      return { projects, models, sessions, nextCursor: page.nextCursor };
+    }
+    case "statuses": {
+      const { sessionIds } = z.strictObject({ sessionIds: z.array(sid).max(20) }).parse(body);
+      return Promise.all(
+        sessionIds.map(async (id) => {
+          const state = await getState(id);
+          return { ...state.session, ...status(state) };
+        }),
+      );
+    }
+    case "history": {
+      const { sessionId, beforeSeq } = session
+        .extend({ beforeSeq: z.number().int().positive().optional() })
+        .parse(body);
+      const limit = 50;
+      const [state, messages] = await Promise.all([
+        getState(sessionId),
+        readHistory((id, opts) => call("getSessionMessages", id, opts), sessionId, delegation, beforeSeq, limit),
+      ]);
+      const references = new Map(
+        (await call("getSessionUsage", sessionId, auth)).runs.map((r) => [r.runId, r.model]),
+      );
+      const ids = new Set(messages.flatMap((m) => (m.runId ? [m.runId] : [])));
+      if (state.activeRunId) ids.add(state.activeRunId);
+      const runs = await Promise.all(
+        [...ids].map(async (runId) => {
+          const run = await call("getRun", runId, auth).catch(() => null);
+          if (!run || run.sessionId !== sessionId) return null;
+          const { toolResult, ...small } = run;
+          return { ...small, model: references.get(runId) };
+        }),
+      );
+      return {
+        state,
+        messages,
+        runs: runs.filter(Boolean),
+        more: messages.length === limit,
+        live: events.snapshot(userId, state.activeRunId),
+      };
+    }
+    case "createProject":
+      return call(method, { ...project.parse(body), delegation });
+    case "updateProject": {
+      const { projectId, patch } = z.strictObject({ projectId: sid, patch: project.partial() }).parse(body);
+      return call(method, projectId, patch, auth);
+    }
+    case "deleteProject":
+      return call(method, z.strictObject({ projectId: sid }).parse(body).projectId, auth);
+    case "createSession": {
+      const data = z.strictObject({ projectId: sid, title: id, model: model.optional() }).parse(body);
+      return call(method, { ...data, delegation });
+    }
+    case "updateSession": {
+      const { sessionId, patch } = session
+        .extend({
+          patch: z.strictObject({
+            title: id.optional(),
+            status: z.enum(["active", "archived"]).optional(),
+            projectId: sid.optional(),
+            pinned: z.boolean().optional(),
+          }),
+        })
+        .parse(body);
+      const { pinned, ...changes } = patch;
+      const metadata =
+        pinned === undefined ? undefined : { ...(await getState(sessionId)).session.metadata, uiPinned: pinned };
+      return call(method, sessionId, { ...changes, ...(metadata ? { metadata } : {}) }, auth);
+    }
+    case "deleteSession":
+      return call(method, session.parse(body).sessionId, auth);
+    case "forkSession": {
+      const { sessionId, ...opts } = session
+        .extend({ title: id.optional(), upToMessageId: id.optional(), projectId: sid.optional() })
+        .parse(body);
+      return call(method, sessionId, { ...opts, delegation });
+    }
+    case "rewindSession": {
+      const { sessionId, messageId } = session.extend({ messageId: id }).parse(body);
+      return call(method, sessionId, messageId, auth);
+    }
+    case "sendMessage": {
+      const data = session
+        .extend({ parts: z.array(part).min(1).max(11), delivery: z.enum(["queue", "interrupt"]).optional() })
+        .parse(body);
+      const files = data.parts.filter((p) => p.type === "file");
+      if (
+        files.length > 10 ||
+        files.reduce((sum, f) => sum + Buffer.byteLength(f.data, "base64"), 0) > 50 * 1024 * 1024
+      )
+        throw new ClientError("Attach up to 10 files totalling 50 MB.");
+      const current = await getState(data.sessionId);
+      if (current.session.status === "archived") throw new ClientError("Restore this session before sending.");
+      // A shared session can be unshared while the run is in progress.
+      // Its readers must go through Agent again to obtain new content.
+      if (current.session.ownerUserId !== userId) return call(method, { ...data, delegation });
+      return events.capture(userId, data.sessionId, (onDelta) =>
+        call(method, { ...data, delegation }, { onDelta }),
+      );
+    }
+    case "setSessionModel": {
+      const data = session.extend({ model: model.nullable() }).parse(body);
+      return call(method, data.sessionId, data.model, auth);
+    }
+    case "interruptSession":
+      return call(method, session.parse(body).sessionId, auth);
+    case "cancelRun": {
+      const { sessionId, runId } = session.extend({ runId: id }).parse(body);
+      return call(method, sessionId, runId, auth);
+    }
+    case "cancelQueuedInput": {
+      const { sessionId, inputId } = session.extend({ inputId: id }).parse(body);
+      return call(method, sessionId, inputId, auth);
+    }
+    case "respondToInteraction": {
+      const { interactionId, ...answer } = response.parse(body);
+      return call(method, interactionId, { ...answer, delegation });
+    }
+    case "compactSession": {
+      const { sessionId, instructions } = session.extend({ instructions: z.string().optional() }).parse(body);
+      return call(method, sessionId, { instructions, delegation });
+    }
+    case "searchMessages": {
+      const data = z
+        .strictObject({
+          text: z.string().min(1).max(4096),
+          projectId: sid.optional(),
+          sessionId: sid.optional(),
+          limit: z.number().int().positive().max(500).optional(),
+        })
+        .parse(body);
+      return call(method, { ...data, delegation });
+    }
+    case "getMessageFile": {
+      const { sessionId, messageId, blobId } = session.extend({ messageId: id, blobId: id }).parse(body);
+      return call(method, sessionId, messageId, blobId, auth);
+    }
+    case "file": {
+      const { sessionId, path } = session.extend({ path: z.string().min(1).max(4096) }).parse(body);
+      if (!ctx.permissions.check({ permission: "ui.files.read", token }).allowed)
+        throw new ClientError("File access is disabled.");
+      const s = await getState(sessionId);
+      const p = await call("getProject", s.session.projectId, auth);
+      if (!p) throw new ClientError("Project unavailable.");
+      return readText((ctx.config.fileRoots ?? []) as string[], p.workspaceDir, path).catch(() => {
+        throw new ClientError("Cannot preview this file. Check workspace access, file size and format.");
+      });
+    }
+    default:
+      throw new ClientError("Unknown request.");
+  }
+}
+
+function status(state: SessionState) {
+  return {
+    effectiveModel: state.effectiveModel,
+    activeRunId: state.activeRunId,
+    compacting: state.compacting,
+    needs: !!state.interactions?.length,
+    lastStatus: state.lastRun?.status,
+  };
+}
