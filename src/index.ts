@@ -1,5 +1,6 @@
 import type { PluginDefinition, PluginContext, EventEnd } from "@windline/sdk";
 import { ZodError } from "zod";
+import { homedir } from "node:os";
 import { gzip } from "node:zlib";
 import { promisify } from "node:util";
 import manifest from "../windline.json";
@@ -8,7 +9,9 @@ import { Auth } from "./auth";
 import { Events } from "./events";
 import { listener, loadTls } from "./listener";
 import { settings } from "./settings";
+import { setup } from "./setup";
 import { ClientError, dispatch } from "./agent";
+import { DirectoryError, listProjectDirectories } from "./directories";
 
 const compress = promisify(gzip);
 const error = (message: string, status: number) => Response.json({ error: message }, { status });
@@ -47,10 +50,19 @@ async function start(ctx: PluginContext) {
     const identity = auth.verify(req);
     if (!identity || req.headers.get("x-windline-user") !== encodeURIComponent(identity.userId))
       return error("Sign in again.", 401);
-    if (op === "events")
-      return events.connect(identity.userId, () => auth.verify(req)?.token === identity.token, req.signal);
     if (op !== "sendMessage" && Number(req.headers.get("content-length")) > 2_500_000)
       return error("Request too large.", 413);
+    if (op === "listProjectDirectories") {
+      const can = (permission: string) => ctx.permissions.check({ permission, token: identity.token }).allowed;
+      const roots = (ctx.config.projectRoots ?? ctx.config.fileRoots) as string[] | undefined;
+      if (!can("agent.projects.write") || !can("ui.projects.browse"))
+        return error("Folder browsing needs ui.projects.browse and project write access. You can still enter a path.", 403);
+      return Response.json(await listProjectDirectories(await req.json(), roots ?? [homedir()]), {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+    if (op === "events")
+      return events.connect(identity.userId, () => auth.verify(req)?.token === identity.token, req.signal);
     const input = await req.json();
     const result =
       op === "settings"
@@ -86,6 +98,7 @@ async function start(ctx: PluginContext) {
           if (cause instanceof ClientError) res = error(cause.message, 400);
           else if (cause instanceof ZodError || cause instanceof SyntaxError)
             res = error("Check the submitted values.", 400);
+          else if (cause instanceof DirectoryError) res = error(cause.message, 400);
           else if (cause instanceof Error && /permission|not allowed|denied|not authorized/i.test(cause.message))
             res = error("You don’t have permission for this action.", 403);
           else if (cause instanceof Error && /workspace directory/i.test(cause.message))
@@ -123,6 +136,7 @@ async function start(ctx: PluginContext) {
 
 let ui: Awaited<ReturnType<typeof start>> | undefined;
 export default {
+  run: setup,
   hooks: Object.fromEntries(
     manifest.hooks.map((name) => [name, { end: (end: EventEnd) => ui?.events.hook(end) }]),
   ),

@@ -113,6 +113,20 @@ function levels(effort, list) {
 
 const app = $("#app");
 
+// A phone keyboard can cover part of the layout viewport without resizing it.
+if (window.visualViewport) {
+  const viewport = window.visualViewport;
+  const layoutOverlays = () => {
+    const style = document.documentElement.style;
+    style.setProperty("--overlay-y", (viewport.offsetTop + viewport.height / 2) + "px");
+    style.setProperty("--overlay-x", (viewport.offsetLeft + viewport.width / 2) + "px");
+    style.setProperty("--overlay-height", viewport.height + "px");
+  };
+  layoutOverlays();
+  viewport.addEventListener("resize", layoutOverlays);
+  viewport.addEventListener("scroll", layoutOverlays);
+}
+
 // Settings pages sit deeper than chat, and a settings page deeper than the list; swaps slide that way.
 const depth = (x) => (x.view === "settings" ? (x.page ? 2 : 1) : 0);
 const sameRoute = (a, b) => !!a && !!b && a.view === b.view && a.id === b.id && a.page === b.page && a.provider === b.provider && a.query === b.query;
@@ -161,7 +175,8 @@ function render(opts = {}) {
   if (r.view === "new" && state.modelProject !== state.project) {
     state.modelProject=state.project;
     state.newModel=defaultModel();
-    const defaults=project(state.project).defaultModel;
+    state.modelChosen=false;
+    const defaults=modelDefaults();
     state.fast=!!defaults?.fast;
     state.newEffort=titleCase(defaults?.effort) || preferredEffort(model(state.newModel));
   }
@@ -199,7 +214,8 @@ function render(opts = {}) {
     way,
     animate: !!prev && !app.classList.contains("is-booting"),
     flip: opts.flip !== false,
-    skipAttr: (el, name) => name === "aria-expanded" && el === menuTrigger,
+    skipAttr: (el, name) => (el === menuTrigger && (name === "aria-expanded" || name === "aria-controls"))
+      || (el.id === "model-blocker" && name === "open"),
   });
   if (stageLeft !== null) Motion.slidePane($(".stage"), stageLeft);
   if (viewerToggled && viewerOpen && !reduced() && matchMedia("(min-width: 1181px)").matches) {
@@ -253,7 +269,7 @@ function sideSessions(r) {
     .join("") + (sorted.length>visible.length ? '<button class="btn quiet" data-act="more-sessions">Show more sessions</button>' : "");
   return `${sideTop()}
     <div class="side-block">
-      <button class="row-btn project-btn" data-act="project-menu" aria-haspopup="menu" aria-expanded="false">
+      <button class="row-btn project-btn" data-act="project-menu" aria-haspopup="dialog" aria-expanded="false">
         ${icon("folder")}<span class="grow"><span class="name">${esc(p.name)}</span><span class="path">${esc(p.path)}</span></span>${icon("chevrons-up-down", "trail")}
       </button>
     </div>
@@ -303,10 +319,15 @@ function bar(left, right = "") {
 
 // ---------- chat ----------
 
+// Reveal the three strokes of the existing Windline mark independently.
+function windMark(active = false) {
+  return `<span class="wind-mark${active ? " active" : ""}" aria-hidden="true"><i></i><i></i><i></i></span>`;
+}
+
 function mainChat(r) {
   const s = r.view === "session" ? session(r.id) : null;
   const p = project(state.project);
-  if (!p.id) return `${bar("<h1>Projects</h1>")}<div class="landing"><div class="empty"><h2>Choose a workspace</h2><button data-act="add-project" class="btn solid">${icon("plus")}Add project</button></div></div>`;
+  if (!p.id) return `${bar("<h1>Projects</h1>")}<div class="landing"><div class="empty first-project">${windMark()}<h2>Choose a workspace</h2><p class="sub">Start a chat in a folder on this server.</p><button data-act="add-project" class="btn solid">${icon("plus")}Add project</button></div></div>`;
   const files = s ? FILES[s.id] || [] : [];
   const right = s
     ? `${files.length ? `<button class="btn files-btn" data-act="files" aria-pressed="${state.viewer.open}">${icon("files")}<span class="n" data-k="n:${files.length}" data-fx="pop">${files.length}</span><span class="lbl">${files.length === 1 ? "file" : "files"}</span></button>` : ""}
@@ -316,7 +337,7 @@ function mainChat(r) {
   const head = bar(`${s ? kidUp(s) : ""}<h1 data-k="h:${s ? s.id : "new"}" data-fx="rise"><span class="crumb">${esc(p.name)}</span><span class="crumb-sep">/</span>${s ? kidCrumb(s) : ""}${title}</h1>`, right);
   if (!s) {
     const g = greeting();
-    return `${head}<div class="landing" data-k="landing"><div class="empty"><h2 data-k="g:${esc(g)}" data-fx="rise">${esc(g)}</h2><p class="sub">Working in <button type="button" class="proj-link" data-act="project-menu" data-align="center" aria-haspopup="menu" aria-expanded="false" aria-label="Switch project: ${esc(p.name)}">${esc(p.name)}</button></p></div>${composer(null)}</div>`;
+    return `${head}<div class="landing" data-k="landing"><div class="empty">${windMark()}<h2 data-k="g:${esc(g)}" data-fx="rise">${esc(g)}</h2><p class="sub">Working in <button type="button" class="proj-link" data-act="project-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Switch project: ${esc(p.name)}">${esc(p.name)}</button></p></div>${composer(null)}</div>`;
   }
   const footer = s.archived
     ? `<div class="archive-banner">${icon("archive")}Archived session<button class="btn" data-act="restore">Restore</button></div>`
@@ -410,7 +431,7 @@ function turnHtml(s, t, i, isLast = false) {
       ${s.archived ? "" : `<button class="ibtn sm" data-act="edit-prompt" data-turn="${i}" aria-label="Edit and resend" title="Edit and resend">${icon("pencil")}</button>`}
     </div>
     <div class="reply">
-      ${t.queued ? '<span class="status">Queued</span>' : t.live && !t.steps.length && !t.blocks.length ? '<span class="status running" role="status">'+icon("loader","spin")+'Working</span>' : ""}
+      ${t.queued ? '<span class="status">Queued</span>' : t.live && !t.steps.length && !t.blocks.length ? '<span class="status running" role="status">'+windMark(true)+'<span class="shim">Working</span></span>' : ""}
       ${trace(s, t, i)}
       ${kidLine(s, i)}
       ${t.blocks.length ? `<div class="prose" data-k="prose" data-fx="rise" ${streaming ? 'aria-busy="true"' : ""}>${blocks(t)}</div>` : ""}
@@ -449,7 +470,7 @@ function trace(s, t, i) {
   const run = state.runs[s.id];
   const elapsed = live ? fmtElapsed(run ? Date.now() - run.start + (run.offset || 0) : 0) : null;
   const sum = live
-    ? `${icon("loader", "spin")}<span class="shim">Working</span><span class="dim tabular" data-elapsed="${s.id}">${elapsed}</span><span class="dim">· ${plural(n, "step", "steps")}</span>`
+    ? `${windMark(true)}<span class="shim">Working</span><span class="dim tabular" data-elapsed="${s.id}">${elapsed}</span><span class="dim">· ${plural(n, "step", "steps")}</span>`
     : `${icon("chevron-right", "chev")}<span>${t.took ? `Worked for ${esc(t.took)}` : "Worked"}</span><span class="dim">· ${plural(n, "step", "steps")}</span>`;
   // The step list is only in the page while it's open, so it opens and closes up through data-fx="fold".
   return `<div class="trace" data-k="trace" data-fx="rise" ${open && !live ? "data-open" : ""} ${live ? "data-live" : ""}>
@@ -481,12 +502,20 @@ function fmtElapsed(ms) {
 
 // Each session (and the new-session page) keeps its own draft text and its own attachments.
 const draftKey = () => (state.route?.view === "session" ? state.route.id : "__new");
+function modelBlocker(ref) {
+  const selected = model(ref);
+  if (selected) return selected.runBlockedReason;
+  return HARNESSES.some(h => h.models.some(isPickerVisibleModel))
+    ? "Select an available model to send a message."
+    : "No models available. Check the provider login and Agent’s model permissions.";
+}
+
 function syncSend() {
   const send = $(".send:not(.stop)");
   if (!send) return;
   const key = draftKey();
   const input = $("#input");
-  send.disabled = sending.has(key) || !!session(state.route?.id)?.compacting || WindlineAttach.busy(key) || (!(input && input.value.trim()) && !WindlineAttach.has(key));
+  send.disabled = !!modelBlocker(session(state.route?.id)?.model || state.newModel) || sending.has(key) || !!session(state.route?.id)?.compacting || WindlineAttach.busy(key) || (!(input && input.value.trim()) && !WindlineAttach.has(key));
 }
 function attachMenu(t) {
   const touch = matchMedia("(pointer: coarse)").matches;
@@ -534,23 +563,30 @@ function composer(s) {
   const busy = !!s?.activeRunId || !!s?.compacting;
   const dkey = s ? s.id : "__new";
   const draft = state.drafts[dkey] || "";
-  const canSend = !!draft.trim() || WindlineAttach.has(dkey);
+  const blocker = modelBlocker(ref);
+  const canSend = !blocker && (!!draft.trim() || WindlineAttach.has(dkey));
   const ctx = s ? state.context[s.id] : 0;
   const askHtml = interactionHtml(ask) + queueHtml(s);
   return `<div class="composer-wrap" data-k="composer">
     ${s ? `<button type="button" class="jump" data-act="jump" aria-label="Jump to latest" title="Jump to latest">${icon("arrow-down")}</button>` : ""}
     <form class="composer ${ask ? "asking" : ""}" id="composer" autocomplete="off">
+      ${blocker ? `<div class="model-notice" role="status" data-k="model-notice" data-fx="fold">
+        ${icon("circle-alert")}<details id="model-blocker"><summary>${model(ref) ? esc(harness(ref[0]).name) + " needs setup" : "Choose a model"} ${icon("chevron-down")}</summary>
+          <p>${esc(blocker)}</p></details>
+        <button type="button" class="btn quiet" data-act="check-model">Check again</button>
+      </div>` : ""}
       ${askHtml}
       ${WindlineAttach.composerHtml(dkey)}
       <div class="drop-veil" aria-hidden="true"><span>${icon("paperclip")}Drop to attach</span></div>
       <label class="sr" for="input">${s ? "Reply" : "Describe a task"}</label>
-      <textarea id="input" rows="1" placeholder="${ask ? "Queue a reply" : s ? "Reply" : "Describe a task"}">${esc(draft)}</textarea>
+      <textarea id="input" ${blocker ? 'aria-describedby="model-blocker"' : ""} rows="1" placeholder="${ask ? "Queue a reply" : s ? "Reply" : "Describe a task"}">${esc(draft)}</textarea>
       <div class="tools">
         <button type="button" class="ibtn attach" data-act="attach" aria-haspopup="menu" aria-expanded="false" aria-label="Attach files" title="Attach files">${icon("paperclip")}</button>
         <button type="button" class="pick model" ${s?.compacting || busy ? "disabled" : ""} data-act="model" aria-haspopup="dialog" aria-expanded="false" title="Model">
           <span class="sr">Model:</span><span class="pick-id" data-k="m:${esc(ref.join("/"))}" data-fx="rise">${markFor(ref)}<span class="names"><span class="lbl">${esc(lbl.name)}</span>${lbl.via ? `<span class="via">${esc(lbl.via)}</span>` : ""}</span></span>${icon("chevron-down", "chev")}
         </button>
-        ${m.efforts.length || m.fast ? `<button type="button" ${busy ? "disabled" : ""} class="pick effort" data-act="effort" aria-haspopup="menu" aria-expanded="false" title="${m.efforts.length ? "Effort" : "Speed"}"><span class="sr">${m.efforts.length ? "Effort:" : "Speed:"}</span>${m.efforts.length ? `${levels(effort, m.efforts)}<span class="lbl">${esc(effort)}</span>` : ""}${(s ? s.fast : state.fast) && m.fast ? `<span class="bolt-wrap" data-k="fast" data-fx="pop">${bolt()}</span><span class="sr">, fast mode</span>` : ""}${icon("chevron-down", "chev")}</button>` : ""}
+        ${m.efforts.length ? `<button type="button" ${busy ? "disabled" : ""} class="pick effort" data-act="effort" aria-haspopup="menu" aria-expanded="false" title="Reasoning effort" aria-label="Reasoning effort: ${esc(effort)}">${levels(effort, m.efforts)}<span class="lbl">${esc(effort)}</span>${icon("chevron-down", "chev")}</button>` : ""}
+        ${m.fast ? `<button type="button" class="pick speed" data-k="speed" data-fx="pop" data-act="fast" aria-label="Fast mode" aria-pressed="${s ? s.fast : state.fast}" title="Fast mode · May increase usage" ${busy ? "disabled" : ""}>${bolt()}<span>Fast</span></button>` : ""}
         <span class="grow"></span>
         ${s ? `<button type="button" class="ibtn ctx-btn" data-act="context" aria-haspopup="dialog" aria-expanded="false" title="Context">${ring(ctx || 0)}<span class="sr">Context: ${ctx == null ? "usage unknown" : ctx + "% used"}</span></button>` : ""}
         ${busy ? `<button type="button" class="ibtn send stop" data-k="stop" data-fx="pop" data-act="stop" aria-label="Stop" title="Stop">${icon("square")}</button>` : ""}
@@ -695,6 +731,16 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "parent": openForkSource(session(sid).parent).catch(report); break;
+    case "check-model": {
+      t.disabled = true;
+      t.textContent = "Checking…";
+      refreshWorkspace().catch(report).finally(() => {
+        t.disabled = false;
+        t.textContent = "Check again";
+        if (!modelBlocker(session(sid)?.model || state.newModel)) $("#input")?.focus();
+      });
+      break;
+    }
     case "reload": loadSession(sid).catch(report); break;
     case "older": olderMessages(sid,t); break;
     case "rewind": rewind(sid,+t.dataset.turn,t); break;
@@ -707,6 +753,18 @@ document.addEventListener("click", (e) => {
     case "session-menu": sessionMenu(t, t.dataset.id); break;
     case "account": openMenu(t, `<div class="mh">${esc(WindlineAuth.userId)}</div><button class="mi" role="menuitem" data-act="sign-out">${icon("log-out")}<span class="grow">Sign out</span></button>`, { above: true }); break;
     case "model": modelPicker(t); break;
+    case "fast": {
+      const current = session(sid);
+      if (current) {
+        t.disabled = true;
+        chooseModel(current, current.model, current.effort, !current.fast).finally(() => { t.disabled = false; });
+      } else {
+        state.fast = !state.fast;
+        state.modelChosen = true;
+        render();
+      }
+      break;
+    }
     case "effort": effortMenu(t); break;
     case "context": contextPop(t); break;
     case "compact": compact(sid); break;
@@ -809,14 +867,31 @@ function openMenu(trigger, html, opts = {}) {
   if (opts.width) m.style.width = opts.width + "px";
   document.body.append(m);
   menuEl = m;
-  place(m, trigger, opts);
+  if (opts.centered) {
+    const scrim = document.createElement("div");
+    scrim.className = "scrim menu-scrim";
+    m.before(scrim);
+    if (opts.role === "dialog") m.setAttribute("aria-modal", "true");
+    m.classList.add("centered");
+    m.tabIndex = -1;
+  } else place(m, trigger, opts);
   if (m.scrollHeight > m.clientHeight + 1) m.classList.add("fade");
   $$(".fade", m).concat(m.classList.contains("fade") ? [m] : []).forEach(fade);
   flushFades();
   const first = opts.focus ? $(opts.focus, m) : $(".mi[aria-checked=true], .mi[aria-selected=true], .mi", m);
-  first?.focus();
+  if (opts.role === "dialog" && opts.centered && matchMedia("(pointer: coarse)").matches) m.focus({ preventScroll: true });
+  else first?.focus();
   m.addEventListener("keydown", (e) => {
     const items = $$(".mi:not([hidden]):not(:disabled), .mp-h button", m).filter((x) => x.offsetParent);
+    if (e.key === "Tab" && opts.centered && opts.role === "dialog") {
+      const targets = $$("button:not(:disabled), input:not(:disabled)", m).filter(el => el.offsetParent);
+      if (targets.length && (document.activeElement === m || document.activeElement === (e.shiftKey ? targets[0] : targets.at(-1)))) {
+        e.preventDefault();
+        (e.shiftKey ? targets.at(-1) : targets[0]).focus();
+      }
+      return;
+    }
+    if (e.target.matches("input") && ["Home", "End"].includes(e.key)) return;
     const i = items.indexOf(document.activeElement);
     if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
     else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
@@ -854,9 +929,18 @@ function closeMenu(refocus) {
   if (!menuEl) return;
   // Picking an item hands focus back to the trigger instead of dropping it, as the menu stops taking input at once.
   const held = menuEl.contains(document.activeElement);
+  if (menuEl.previousElementSibling?.classList.contains("menu-scrim")) Motion.leave(menuEl.previousElementSibling);
+  if (menuEl.classList.contains("choice-menu")) {
+    menuTrigger?.removeAttribute("aria-controls");
+    menuEl.removeAttribute("id");
+  }
   Motion.leave(menuEl);
   menuEl = null;
-  if (menuTrigger) { menuTrigger.setAttribute("aria-expanded", "false"); if ((refocus || held) && menuTrigger.isConnected) menuTrigger.focus(); }
+  if (menuTrigger) {
+    if (menuTrigger instanceof HTMLSelectElement) menuTrigger.removeAttribute("aria-expanded");
+    else menuTrigger.setAttribute("aria-expanded", "false");
+    if ((refocus || held) && menuTrigger.isConnected) menuTrigger.focus();
+  }
   menuTrigger = null;
 }
 function onMenu(handler) {
@@ -867,10 +951,27 @@ function onMenu(handler) {
 }
 
 function projectMenu(t) {
-  const html = `<div class="mh">Projects</div>${PROJECTS.map((p) => `<button class="mi" role="menuitemradio" aria-checked="${p.id === state.project}" data-p="${p.id}">${icon("folder")}<span class="grow">${esc(p.name)}</span><span class="side-note">${esc(p.path)}</span>${icon("check", "ck")}</button>`).join("")}<hr>${state.project ? `<button class="mi" role="menuitem" data-p="__edit">${icon("pencil")}<span class="grow">Edit current project…</span></button>` : ""}<button class="mi" role="menuitem" data-p="__add">${icon("plus")}<span class="grow">Add project…</span></button>`;
-  // From the sidebar it drops under the project row; from the new-session line it opens centred under the name.
-  const width = Math.max(300, t.offsetWidth);
-  openMenu(t, html, { cls: "", label: "Projects", align: t.dataset.align, width });
+  const rows = PROJECTS.map(p => `<button class="mi" role="option" aria-selected="${p.id === state.project}" data-p="${esc(p.id)}">
+    ${icon("folder")}<span class="grow">${esc(p.name)}<small title="${esc(p.path)}"><bdi dir="ltr">${esc(p.path)}</bdi></small></span>${icon("check", "ck")}</button>`);
+  const html = `<label class="mp-search">${icon("search")}<input aria-label="Find a project" placeholder="Find a project or folder" autocomplete="off"></label>
+    <div class="project-results" role="listbox" aria-label="Projects">${rows.join("")}</div>
+    <div class="mp-empty" role="status" hidden>No matching projects</div>
+    <div class="project-actions">
+      <button class="mi" data-p="__add">${icon("plus")}Add project</button>
+      ${state.project ? `<button class="mi" data-p="__edit">${icon("pencil")}Edit current project</button>` : ""}
+    </div>`;
+  const pop = openMenu(t, html, { cls: "project-menu", role: "dialog", label: "Switch project",
+    centered: true, focus: "input", width: Math.min(420, innerWidth - 28) });
+  const search = $("input", pop);
+  const list = $(".project-results", pop);
+  search.oninput = () => {
+    const q = search.value.trim().toLowerCase();
+    for (const row of list.children) row.hidden = !row.textContent.toLowerCase().includes(q);
+    $(".mp-empty", pop).hidden = !!$(".mi:not([hidden])", list);
+  };
+  search.onkeydown = event => {
+    if (event.key === "Enter" && !event.isComposing) $(".mi:not([hidden])", list)?.click();
+  };
   onMenu((it) => {
     closeMenu();
     if (it.dataset.p === "__add") return projectDialog(t);
@@ -923,12 +1024,11 @@ function effortMenu(t) {
   const ref = s ? s.model : state.newModel;
   const m = model(ref);
   const cur = s ? s.effort : state.newEffort;
-  const html = `${m.efforts.length ? `<div class="mh">Effort</div>${m.efforts.map((e) => `<button class="mi" role="menuitemradio" aria-checked="${e === cur}" data-e="${esc(e)}">${levels(e, m.efforts)}<span class="grow">${esc(e)}</span>${icon("check", "ck")}</button>`).join("")}` : ""}
-    ${m.fast ? `${m.efforts.length ? "<hr>" : ""}<button class="mi" role="menuitemcheckbox" aria-checked="${s ? s.fast : state.fast}" data-e="__fast">${bolt()}<span class="grow">Fast mode</span><span class="mini-switch" aria-hidden="true"></span></button>` : ""}`;
+  const html = `<div class="mh">Reasoning effort</div>${m.efforts.map((e) => `<button class="mi" role="menuitemradio" aria-checked="${e === cur}" data-e="${esc(e)}">${levels(e, m.efforts)}<span class="grow">${esc(e)}</span>${icon("check", "ck")}</button>`).join("")}`;
   openMenu(t, html, { above: true, label: "Effort" });
   onMenu((it) => {
     const fast = s ? s.fast : state.fast;
-    chooseModel(s,ref,it.dataset.e==="__fast"?cur:it.dataset.e,it.dataset.e==="__fast"?!fast:fast);
+    chooseModel(s,ref,it.dataset.e,fast);
     closeMenu(); state.keepScroll = true; state.restoreFocus = "[data-act=effort]"; render();
   });
 }
@@ -936,28 +1036,33 @@ function effortMenu(t) {
 function modelPicker(t) {
   const s = state.route.view === "session" ? session(state.route.id) : null;
   const cur = s ? s.model : state.newModel;
-  if (!HARNESSES.length) { toast("No models available. Check your provider settings."); synchronize(); return; }
-  let hsel = harness(cur[0]) ? cur[0] : HARNESSES[0].id;
+  const available = HARNESSES.filter((h) => h.models.some(isPickerVisibleModel));
+  if (!available.length) { toast("No models available. Check your provider settings."); synchronize(); return; }
+  let hsel = available.some((h) => h.id === cur[0]) ? cur[0] : available[0].id;
   let q = "";
-  const visible = h => h.models;
-  const row = (h, m) => `<button class="mi" role="option" aria-selected="${cur[0] === h.id && cur[1] === m.id}" data-h="${esc(h.id)}" data-m="${esc(m.id)}">${markFor([h.id, m.id])}<span class="grow">${esc(m.name)}</span><span class="side-note">${m.ctx}</span>${icon("check", "ck")}</button>`;
+  const visible = h => h.models.filter(isPickerVisibleModel)
+    .sort((a, b) => Number(!!b.metadata?.default) - Number(!!a.metadata?.default)
+      || (a.metadata?.pickerOrder ?? 0) - (b.metadata?.pickerOrder ?? 0));
+  const row = (h, m) => `<button class="mi" role="option" aria-selected="${cur[0] === h.id && cur[1] === m.id}" data-h="${esc(h.id)}" data-m="${esc(m.id)}">${markFor([h.id, m.id])}<span class="grow">${esc(m.name)}</span><span class="side-note">${m.runBlockedReason ? "Setup needed" : m.metadata?.default ? "Default" : m.ctx}</span>${icon("check", "ck")}</button>`;
   const models = () => {
     if (q) {
-      const hits = HARNESSES.map((h) => [h, visible(h).filter((m) => m._search.includes(q))]).filter(([, l]) => l.length);
+      const hits = available.map((h) => [h, visible(h).filter((m) => m._search.includes(q))]).filter(([, l]) => l.length);
       return hits.length ? hits.map(([h, l]) => `<div class="mh">${logoSpan(h.logo)}${esc(h.name)}</div>${l.map((m) => row(h, m)).join("")}`).join("") : `<p class="mp-empty">No models match “${esc(q)}”.</p>`;
     }
     const h = harness(hsel);
     return visible(h).map((m) => row(h, m)).join("");
   };
-  const harnesses = () => HARNESSES.map((h) => `<button role="tab" aria-selected="${!q && h.id === hsel}" data-pick="h" data-h="${esc(h.id)}">${logoSpan(h.logo)}${esc(h.name)}<span class="cnt">${visible(h).length}</span></button>`).join("");
-  const html = `<label class="mp-search">${icon("search")}<span class="sr">Search models</span><input id="mp-q" placeholder="Search models" autocomplete="off"></label>
-    <div class="mp-h fade" role="tablist" aria-label="Harnesses" aria-orientation="vertical">${harnesses()}</div>
+  const harnesses = () => available.map((h) => `<button role="tab" aria-selected="${!q && h.id === hsel}" data-pick="h" data-h="${esc(h.id)}">${logoSpan(h.logo)}${esc(h.name)}<span class="cnt">${visible(h).length}</span></button>`).join("");
+  const html = `<label class="mp-search">${icon("search")}<span class="sr">Search models</span><input id="mp-q" placeholder="${available.length === 1 ? "Search " + esc(available[0].name) + " models" : "Search models"}" autocomplete="off"></label>
+    <div class="mp-h fade" ${available.length === 1 ? "hidden" : ""} role="tablist" aria-label="Harnesses" aria-orientation="vertical">${harnesses()}</div>
     <div class="mp-m fade" role="listbox" aria-label="Models">${models()}</div>`;
-  const m = openMenu(t, html, { cls: "mp", role: "dialog", label: "Choose a model", above: true, focus: "#mp-q", allowTab: true });
+  const m = openMenu(t, html, { cls: "mp", role: "dialog", label: "Choose a model", centered: true, focus: "#mp-q" });
   const mpH = $(".mp-h", m), mpM = $(".mp-m", m);
+  $('.mi[aria-selected="true"]', mpM)?.scrollIntoView({ block: "nearest" });
   const redraw = () => {
     for (const btn of mpH.children) btn.setAttribute("aria-selected", String(!q && btn.dataset.h === hsel));
     mpM.innerHTML = models();
+    mpM.scrollTop = 0;
     fade(mpM);
     flushFades();
   };
@@ -971,7 +1076,7 @@ function modelPicker(t) {
     const ref = [it.dataset.h, it.dataset.m];
     const mm = model(ref);
     const prev = s ? s.effort : state.newEffort;
-    chooseModel(s,ref,mm.efforts.includes(prev) ? prev : preferredEffort(mm),false);
+    chooseModel(s,ref,mm.efforts.includes(prev) ? prev : preferredEffort(mm),!!mm.fast && (s ? s.fast : state.fast));
     closeMenu(); state.keepScroll = true; state.restoreFocus = "[data-act=model]"; render();
   });
 }
@@ -1053,11 +1158,12 @@ function dialog(html, trigger) {
   scrim.addEventListener("click", closeDialog);
   d.addEventListener("keydown", (e) => {
     if (e.key !== "Tab") return;
-    const f = $$("button:not(:disabled), input, textarea, select", d);
+    const f = $$("button, input, textarea, select", d).filter(el => !el.disabled && el.offsetParent);
     if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
     else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
   });
-  ($("input, textarea", d) || $(".btn:not(.solid)", d)).focus();
+  const initial = $("[data-initial-focus]", d) || $("input, textarea", d) || $(".btn:not(.solid)", d);
+  initial.focus({ preventScroll: true });
   return d;
 }
 function closeDialog() {
@@ -1190,7 +1296,8 @@ function renderSideOnly() {
   Motion.patchRegion(sideFull, sideSessions(r), {
     animate: true,
     flip: true,
-    skipAttr: (el, name) => name === "aria-expanded" && el === menuTrigger,
+    skipAttr: (el, name) => (el === menuTrigger && (name === "aria-expanded" || name === "aria-controls"))
+      || (el.id === "model-blocker" && name === "open"),
   });
   const railEl = $(".rail");
   if (railEl) {

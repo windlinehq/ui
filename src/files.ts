@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { relative, resolve, isAbsolute, sep } from "node:path";
 
-function inside(root: string, path: string) {
+export function inside(root: string, path: string) {
   const part = relative(root, path);
   return part !== ".." && !part.startsWith(".." + sep) && !isAbsolute(part);
 }

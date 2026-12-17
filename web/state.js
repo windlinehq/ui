@@ -21,6 +21,11 @@ const logos = {
 };
 const providerName = (name) => name.replace(/^windline-/, "");
 const refOf = (ref) => (ref ? [ref.provider, ref.model] : emptyModel);
+function isPickerVisibleModel(info) {
+  if (info?.metadata?.hidden === true) return false;
+  const visibility = info?.metadata?.visibility;
+  return visibility === undefined || visibility === "list";
+}
 
 function catalog(models) {
   HARNESSES.length = 0;
@@ -49,9 +54,18 @@ function catalog(models) {
   }
 }
 
+function modelDefaults() {
+  return project(state.project).defaultModel || HARNESSES.flatMap(h => h.models)
+    .find(m => m.agentDefault && isPickerVisibleModel(m))?.agentDefault;
+}
+
 function defaultModel() {
-  const ref = project(state.project).defaultModel;
-  return ref ? refOf(ref) : HARNESSES.length ? [HARNESSES[0].id, HARNESSES[0].models[0].id] : emptyModel;
+  const ref = modelDefaults();
+  if (ref) return refOf(ref);
+  const visible = HARNESSES.flatMap(h => h.models.filter(isPickerVisibleModel));
+  const first = visible.find(m => m.metadata?.default && !m.runBlockedReason)
+    || visible.find(m => !m.runBlockedReason) || visible.find(m => m.metadata?.default) || visible[0];
+  return first ? [first.provider, first.id] : emptyModel;
 }
 
 function updateSession(raw) {
@@ -94,9 +108,12 @@ async function refreshWorkspace({ progressive = false } = {}) {
     const page = await api("workspace", { cursor });
     if (generation !== workspaceGeneration) return;
     if (first) {
+      const before = modelDefaults();
+      state.canBrowseProjects = page.canBrowseProjects;
       PROJECTS.splice(0, PROJECTS.length, ...page.projects.map((p) => ({ ...p, path: p.workspaceDir })));
       if (!project(state.project).id) state.project = PROJECTS[0]?.id || "";
       catalog(page.models);
+      if (JSON.stringify(before) !== JSON.stringify(modelDefaults()) && !state.modelChosen) delete state.modelProject;
       if (!model(state.newModel)) state.newModel = defaultModel();
       first = false;
     }

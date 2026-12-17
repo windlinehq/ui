@@ -298,3 +298,17 @@ test("provider schemas render recursive inputs and every display kind", async ()
     expect(html).toContain(feature);
   expect(html).not.toContain('value="secret-value"');
 });
+
+test("local settings sections expose their next-level heading and keep selects labeled", () => {
+  const source = readFileSync(new URL("../web/settings.js", import.meta.url), "utf8");
+  const sandbox = createContext({ state: { settings: { theme: "System" } } });
+  runInContext(source, sandbox);
+  const html = runInContext(
+    `section({ title: "Display", rows: [{ key: "theme", type: "select", label: "Theme", options: ["System", "Light"] }] }, 1)`,
+    sandbox,
+  ) as string;
+  expect(html).toContain('aria-labelledby="settings-section-1"');
+  expect(html).toContain('<h2 id="settings-section-1">Display</h2>');
+  expect(html).toContain('<label for="local-setting-theme">Theme</label>');
+  expect(html).toContain('<select id="local-setting-theme" data-key="theme"');
+});

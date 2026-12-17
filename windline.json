@@ -4,7 +4,7 @@
   "entry": "src/index.ts",
   "require": ["agent@1"],
   "want": ["auth@1", "settings@1"],
-  "permissions": ["ui.files.read"],
+  "permissions": ["ui.files.read", "ui.projects.browse"],
   "hooks": [
     "agent@1:SessionCreate", "agent@1:SessionDelete", "agent@1:SessionFork",
     "agent@1:SessionRewind", "agent@1:TurnDelta", "agent@1:RunEnded",
@@ -38,6 +38,7 @@
         "additionalProperties": false
       },
       "port": { "type": "integer", "minimum": 0, "maximum": 65535 },
+      "projectRoots": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
       "fileRoots": { "type": "array", "items": { "type": "string", "minLength": 1 } }
     },
     "additionalProperties": false

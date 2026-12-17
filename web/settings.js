@@ -21,7 +21,7 @@ const settingsLocalPages = {
   },
   appearance: {
     name: "Appearance",
-    sections: [{ title: null, rows: [
+    sections: [{ title: "Display", rows: [
       { key: "theme", type: "segmented", label: "Theme", options: ["System", "Light", "Dark"] },
       { key: "reduceMotion", type: "toggle", label: "Reduce motion", help: "Also follows your system setting." },
     ] }],
@@ -94,7 +94,13 @@ function sideSettings(r) {
 }
 
 function navGroups(current) {
-  return SETTINGS_NAV.map((group) => `<h2 class="group-h">${settingsEscape(group.group)}</h2>${group.items.map((item) => `<a href="#/settings/${settingsEscape(item.id)}" ${current === item.id ? 'aria-current="page"' : ""}>${item.logo && typeof logoSpan === "function" ? logoSpan(item.logo) : ""}<span>${settingsEscape(item.name)}</span></a>`).join("")}`).join("");
+  function link(item) {
+    const logo = item.provider && harness(item.provider)?.logo;
+    const glyph = item.id === "chat" ? "message-square" : item.id === "appearance" ? "sun" : "settings";
+    return `<a href="#/settings/${settingsEscape(item.id)}" ${current === item.id ? 'aria-current="page"' : ""}>
+      ${logo ? logoSpan(logo) : icon(glyph)}<span>${settingsEscape(item.name)}</span>${icon("chevron-right", "nav-next")}</a>`;
+  }
+  return SETTINGS_NAV.map(group => `<h2 class="group-h">${settingsEscape(group.group)}</h2>${group.items.map(link).join("")}`).join("");
 }
 
 function mainSettings(r) {
@@ -113,8 +119,7 @@ function mainSettings(r) {
 function settingsPage(item) {
   const local = settingsLocalPages[item.id];
   if (local) {
-    const header = `<div class="page-h"><h2>${settingsEscape(local.name)}</h2></div>`;
-    return header + (settingsInitError ? `<p class="settings-message settings-error" role="alert">${settingsEscape(settingsInitError)}</p>` : "") + local.sections.map((sectionData, index) => section(sectionData, index)).join("");
+    return (settingsInitError ? `<p class="settings-message settings-error" role="alert">${settingsEscape(settingsInitError)}</p>` : "") + local.sections.map((sectionData, index) => section(sectionData, index)).join("");
   }
   const record = item.provider ? settingsRecords.get(item.provider) : null;
   const header = `<div class="page-h"><h2>${settingsEscape(item.name)}</h2><span class="plugin">${settingsEscape(item.provider || "")}</span><span class="grow"></span></div>`;
@@ -139,7 +144,9 @@ function settingsPage(item) {
 
 function section(sectionData, index = 0) {
   const rows = (sectionData.rows || []).map(setRow).join("");
-  return `<section class="sect" data-k="sec:${index}" data-fx="fold">${sectionData.title ? `<h3>${settingsEscape(sectionData.title)}</h3>` : ""}${rows}</section>`;
+  const titleId = sectionData.title ? `settings-section-${index}` : "";
+  const title = sectionData.title ? `<h2 id="${titleId}">${settingsEscape(sectionData.title)}</h2>` : "";
+  return `<section class="sect" data-k="sec:${index}" data-fx="fold" ${titleId ? `aria-labelledby="${titleId}"` : ""}>${title}${rows}</section>`;
 }
 
 function setRow(row) {
@@ -236,7 +243,7 @@ function renderSettingsInput(item, record, issues) {
 
   const current = Object.hasOwn(item, "value") ? item.value : item.default;
   const control = renderValueSpec(item, current, record, item, [], id, described, disabled, inputIssues);
-  const clear = !item.required
+  const clear = !item.required && Object.hasOwn(item, "value")
     ? `<button type="button" class="btn quiet sm" data-settings-clear="${settingsEscape(item.id)}" data-settings-provider="${settingsEscape(record.provider)}" ${disabled ? "disabled" : ""}>Clear value</button>`
     : "";
   const issueText = issue ? settingsIssueMarkup(issue, issueId) : "";
@@ -314,7 +321,9 @@ function renderValueSpec(spec, value, record, input, path, id, described, disabl
   }
   if (type === "select" || type === "multiselect") {
     const selected = type === "multiselect" && Array.isArray(value) ? value : [value];
-    return `<select id="${id}" ${type === "multiselect" ? "multiple size=3" : ""} ${attrs} ${shared}>${(spec.options || []).map((option) => `<option value="${settingsEscape(option.value)}" ${selected.includes(option.value) ? "selected" : ""} ${option.disabled ? "disabled" : ""} ${option.disabledReason ? `title="${settingsEscape(option.disabledReason)}"` : ""} ${option.description ? `aria-description="${settingsEscape(option.description)}"` : ""}>${settingsEscape(option.label)}</option>`).join("")}</select>`;
+    const placeholder = type === "select" && !(spec.options || []).some(option => selected.includes(option.value))
+      ? `<option value="" disabled selected>${!spec.options?.length ? "No choices available" : spec.required ? "Choose…" : "Default"}</option>` : "";
+    return `<select id="${id}" ${type === "multiselect" ? "multiple size=3" : ""} ${attrs} ${shared}>${placeholder}${(spec.options || []).map((option) => `<option value="${settingsEscape(option.value)}" ${selected.includes(option.value) ? "selected" : ""} ${option.disabled ? "disabled" : ""} ${option.disabledReason ? `title="${settingsEscape(option.disabledReason)}"` : ""} ${option.description ? `aria-description="${settingsEscape(option.description)}"` : ""}>${settingsEscape(option.label)}</option>`).join("")}</select>`;
   }
   if (type === "multiline") {
     return `<textarea id="${id}" ${attrs} ${shared} ${spec.minLength !== undefined ? `minlength="${spec.minLength}"` : ""} ${spec.maxLength !== undefined ? `maxlength="${spec.maxLength}"` : ""}>${settingsEscape(value ?? "")}</textarea>`;

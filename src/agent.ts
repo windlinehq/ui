@@ -62,7 +62,7 @@ export async function dispatch(
       const { cursor } = z.strictObject({ cursor: id.optional() }).parse(body);
       const [projects, models, page] = await Promise.all([
         cursor ? undefined : call("listProjects", auth),
-        cursor ? undefined : call("listModels", auth).catch(() => []),
+        cursor ? undefined : call("listModels", { ...auth, checkAccess: true }).catch(() => []),
         call("listSessions", { cursor, limit: 150, delegation }),
       ]);
       const sessions = await Promise.all(
@@ -71,7 +71,10 @@ export async function dispatch(
           return { ...s, ...status(state) };
         }),
       );
-      return { projects, models, sessions, nextCursor: page.nextCursor };
+      const canBrowseProjects = !cursor && ["agent.projects.write", "ui.projects.browse"].every(
+        permission => ctx.permissions.check({ permission, token }).allowed,
+      );
+      return { projects, models, sessions, canBrowseProjects, nextCursor: page.nextCursor };
     }
     case "statuses": {
       const { sessionIds } = z.strictObject({ sessionIds: z.array(sid).max(20) }).parse(body);

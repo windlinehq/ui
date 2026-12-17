@@ -25,6 +25,11 @@ const model: ModelInfo = {
   efforts: ["low", "medium", "high", "xhigh", "max"],
 };
 
+const hiddenModels: ModelInfo[] = [
+  { ...model, id: "auto-review", label: "Auto Review", metadata: { visibility: "hide" } },
+  { ...model, id: "reserve", label: "Reserve", metadata: { visibility: "hide" } },
+];
+
 const reasoning = [
   "I’ll trace the starter project from `README.md` into the TypeScript entry point. ",
   "Then I’ll suggest a short inspection path and the first checks to run.",
@@ -121,7 +126,7 @@ async function run(
 
 const inference: InferenceScopeProvider = {
   async listModels() {
-    return [model];
+    return [model, ...hiddenModels];
   },
   async getCapabilities() {
     return {

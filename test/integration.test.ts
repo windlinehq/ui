@@ -11,6 +11,7 @@ import type {
 } from "@windline/sdk";
 import { join } from "node:path";
 import { writeFile } from "node:fs/promises";
+import { inferenceModel } from "./inference";
 import { installation } from "./installation";
 
 test("Core, localauth, UI and Agent exchange delegated messages, files and settings", async () => {
@@ -58,11 +59,26 @@ test("Core, localauth, UI and Agent exchange delegated messages, files and setti
     await login();
     expect((await post("workspace", { delegation: "override" })).status).toBe(400);
     const workspaceDir = join(site.home, "workspace");
+    const folders = await call<{ path: string; home: string; dirs: { name: string }[] }>("listProjectDirectories");
+    expect(folders.path).toBe(workspaceDir);
+    expect(folders.dirs.map(({ name }) => name)).toContain("src");
+    expect((await post("listProjectDirectories", { path: site.home })).status).toBe(400);
+    site.core.permissions.revokeUserPermission(site.userId, "ui.projects.browse");
+    expect((await post("listProjectDirectories")).status).toBe(403);
+    site.core.permissions.grantUserPermission(site.userId, "ui.projects.browse");
+    expect((await post("listProjectDirectories", {}, "https://example.org")).status).toBe(403);
+    site.core.permissions.denyUserPermission(site.userId, "agent.projects.write");
+    try {
+      expect((await post("listProjectDirectories")).status).toBe(403);
+    } finally {
+      site.core.permissions.removeUserDeny(site.userId, "agent.projects.write");
+    }
     const project = await call<Project>("createProject", { name: "Docs", workspaceDir });
     const other = await call<Project>("createProject", { name: "Archive", workspaceDir });
     const { models } = await call<{ models: ModelInfo[] }>("workspace");
     expect(models.length).toBeGreaterThan(0);
-    const model = { provider: models[0].provider, model: models[0].id };
+    const available = models.find((item) => item.id === inferenceModel)!;
+    const model = { provider: available.provider, model: available.id };
     const session = await call<Session>("createSession", { projectId: project.id, title: "Review notes", model });
     const sessionId = session.id;
     await writeFile(join(workspaceDir, "notes.md"), "Hello");
@@ -208,3 +224,22 @@ test("Core, localauth, UI and Agent exchange delegated messages, files and setti
     await site.close();
   }
 }, 40000);
+
+test("setup respects explicit group denials without leaving partial grants", async () => {
+  const site = await installation();
+  try {
+    const { permissions } = site.core;
+    permissions.createUser("restricted");
+    const original = permissions.getUserPermissions("restricted");
+    permissions.createGroup("readers");
+    permissions.addUserToGroup("restricted", "readers");
+    permissions.denyGroupPermission("readers", "settings.providers.*");
+    await expect(site.core.runPlugin("windline-ui", [
+      "setup", "restricted", "windline-test-inference", "--native-tools", "--settings",
+    ])).rejects.toThrow(/deny rules/);
+    expect(permissions.getUserPermissions("restricted")).toEqual(original);
+    expect(permissions.check({ userId: "localauth-issuer", permission: "inference.native_tools.use" }).allowed).toBeFalse();
+  } finally {
+    await site.close();
+  }
+}, 15000);

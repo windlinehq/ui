@@ -45,6 +45,28 @@ function wsNormalizePath(path) {
   return trimmed.replace(/[\\/]+$/, "");
 }
 
+function wsPathCrumbs(path, home) {
+  const normalized = (value) => {
+    const result = value.replaceAll("\\", "/");
+    return result === "/" || /^[a-z]:\/$/i.test(result) ? result : result.replace(/\/+$/, "");
+  };
+  const full = normalized(path);
+  const homePath = normalized(home);
+  const win = /^[a-z]:\//i.test(full);
+  const equal = (a, b) => win ? a.toLowerCase() === b.toLowerCase() : a === b;
+  const homePrefix = homePath.endsWith("/") ? homePath : homePath + "/";
+  const underHome = equal(full, homePath) || (win ? full.toLowerCase().startsWith(homePrefix.toLowerCase()) : full.startsWith(homePrefix));
+  const root = win ? full.slice(0, 3) : "/";
+  const base = underHome ? homePath : root;
+  const out = [{ name: base.split("/").filter(Boolean).at(-1) || root, path: base }];
+  let at = base;
+  for (const part of full.slice(base === "/" ? 1 : base.length).split("/").filter(Boolean)) {
+    at = at.replace(/\/$/, "") + "/" + part;
+    out.push({ name: part, path: at });
+  }
+  return out;
+}
+
 function switchProject(id) {
   state.project = id;
   state.drawer = false;
@@ -54,15 +76,27 @@ function switchProject(id) {
 function projectDialog(trigger, p) {
   const projects = wsProjects();
   const currentPath = wsProjectPath(p);
-  const models = HARNESSES.flatMap(h=>h.models);
+  const models = HARNESSES.flatMap(h=>h.models.filter(isPickerVisibleModel));
   const current = p?.defaultModel;
-  const currentLabel = current ? modelLabel(refOf(current)).name : "Use Agent default";
-  const options = models.map((m,i)=>`<option value="${i}">${esc(m.name)} · ${esc(harness(m.provider).name)}</option>`).join("");
+  const currentIndex = current ? models.findIndex((m) => m.provider === current.provider && m.id === current.model) : -1;
+  const options = models.map((m,i)=>`<option value="${i}" ${i === currentIndex ? "selected" : ""}>${esc(m.name)} · ${esc(harness(m.provider).name)}</option>`).join("");
   const d = dialog(`<form class="workspace-form" autocomplete="off">
     <h2 id="dlg-h">${p ? "Edit project" : "Add project"}</h2>
-    <label>Project name<input name="project" maxlength="64" placeholder="Windline" value="${esc(p?.name || "")}"></label>
-    <label>Workspace folder<input name="folder" maxlength="512" spellcheck="false" placeholder="/workspaces/windline" value="${esc(currentPath)}"></label>
-    ${options ? `<label>Default model<select name="defaultModel"><option value="">${esc(currentLabel)}</option>${options}</select></label>` : ""}
+    <label class="project-folder-field" for="project-path">Workspace folder</label>
+    <div class="project-path-row">
+      <input id="project-path" name="folder" maxlength="4096" spellcheck="false" placeholder="/path/to/project" value="${esc(currentPath)}">
+      <button type="button" class="btn project-browse" data-browse-folder aria-expanded="false" ${state.canBrowseProjects ? "data-initial-focus" : "hidden"}>Browse</button>
+    </div>
+    <section class="project-browser" data-project-browser hidden aria-label="Browse server folders">
+      <select data-folder-root aria-label="Workspace root" hidden></select>
+      <div class="project-browser-head"><div class="project-browser-crumbs" role="group" aria-label="Folder path"></div><button type="button" class="project-browser-up" data-folder-up aria-label="Parent folder" title="Parent folder">${icon("arrow-left")}</button></div>
+
+      <div class="project-browser-list" data-folder-list role="group" aria-label="Folders"></div>
+      <p class="project-browser-note" data-folder-note role="status" aria-live="polite"></p>
+      <button type="button" class="btn project-use-folder" data-use-folder disabled>Use this folder</button>
+    </section>
+    <label>Project name<input name="project" maxlength="64" placeholder="Name this project" value="${esc(p?.name || "")}"></label>
+    ${options ? `<label>Default model<select name="defaultModel"><option value="" ${currentIndex < 0 ? "selected" : ""}>${p ? "Keep current default" : "Use Agent default"}</option>${options}</select></label>` : ""}
     <p class="field-note" role="alert"></p>
     <div class="acts">${p ? `<button type="button" class="btn quiet danger" data-remove>Remove</button>` : ""}
       <button type="button" class="btn" data-cancel>Cancel</button><button class="btn solid">${p ? "Save changes" : "Add project"}</button></div>
@@ -70,6 +104,120 @@ function projectDialog(trigger, p) {
   const name = $("[name=project]", d);
   const folder = $("[name=folder]", d);
   const note = $(".field-note", d);
+  const browseButton = $("[data-browse-folder]", d);
+  const browser = $("[data-project-browser]", d);
+  const crumbs = $(".project-browser-crumbs", d);
+  const rootPicker = $("[data-folder-root]", d);
+  const submitButton = $("button.solid", d);
+  const folderList = $("[data-folder-list]", d);
+  const folderNote = $("[data-folder-note]", d);
+  const useFolder = $("[data-use-folder]", d);
+  const parentButton = $("[data-folder-up]", d);
+  let listing = null;
+  let browseRequest = 0;
+  let nameEdited = !!p;
+  const inferredName = (path) => path.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) || "";
+  const updateSuggestedName = (path) => {
+    if (nameEdited) return;
+    const suggestion = inferredName(path);
+    name.value = suggestion.slice(0, 64);
+  };
+  const selectFolder = (path) => {
+    folder.value = path;
+    folder.scrollLeft = folder.scrollWidth;
+    folder.removeAttribute("aria-invalid");
+    note.textContent = "";
+    updateSuggestedName(path);
+  };
+  const goToFolder = async (path, select = true) => {
+    const requestId = ++browseRequest;
+    folderNote.textContent = "Loading folders…";
+    submitButton.disabled = true;
+    folderList.replaceChildren();
+    crumbs.replaceChildren();
+    useFolder.hidden = true;
+    parentButton.disabled = true;
+    try {
+      const result = await api("listProjectDirectories", path ? { path } : {});
+      if (requestId !== browseRequest || !browser.isConnected) return;
+      listing = result;
+      folderNote.textContent = result.truncated ? "Showing the first 500 folders. Enter a path above to narrow the location." : "";
+      if (select) selectFolder(result.path);
+      rootPicker.hidden = result.roots.length < 2;
+      rootPicker.replaceChildren(...result.roots.map(root => new Option(root.path, root.path, false, root.path === result.home)));
+      useFolder.hidden = folder.value === result.path;
+      useFolder.textContent = "Use " + result.path;
+      useFolder.title = result.path;
+      useFolder.disabled = false;
+      parentButton.disabled = !result.parent;
+      for (const crumb of wsPathCrumbs(result.path, result.home)) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "project-browser-crumb";
+        button.textContent = crumb.name;
+        button.title = crumb.path;
+        if (crumb.path.replaceAll("\\", "/") === result.path.replaceAll("\\", "/")) {
+          button.disabled = true;
+          button.setAttribute("aria-current", "location");
+        } else button.addEventListener("click", () => void goToFolder(crumb.path));
+        crumbs.append(button);
+      }
+      crumbs.scrollLeft = crumbs.scrollWidth;
+      folderList.scrollTop = 0;
+      const rows = result.dirs.map((dir) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "project-browser-dir";
+        button.title = dir.path;
+        button.setAttribute("aria-label", "Open " + dir.name);
+        button.innerHTML = icon("folder") + "<span></span>" + icon("chevron-right", "project-browser-chevron");
+        $("span", button).textContent = dir.name;
+        button.addEventListener("click", () => void goToFolder(dir.path));
+        return button;
+      });
+      if (rows.length) folderList.replaceChildren(...rows);
+      else {
+        const empty = document.createElement("div");
+        empty.className = "project-browser-empty";
+        empty.textContent = "No visible folders here.";
+        folderList.replaceChildren(empty);
+      }
+    } catch (error) {
+      if (requestId !== browseRequest) return;
+      listing = null;
+      folderNote.textContent = wsError(error, "Could not browse this folder.");
+    } finally {
+      if (requestId === browseRequest) submitButton.disabled = false;
+    }
+  };
+  const toggleBrowser = open => {
+    browser.hidden = !open;
+    browseButton.setAttribute("aria-expanded", String(open));
+    browseButton.textContent = open ? "Hide" : "Browse";
+    if (open) void goToFolder(folder.value.trim() || undefined, false);
+    else {
+      ++browseRequest;
+      submitButton.disabled = false;
+    }
+  };
+  browseButton.onclick = () => toggleBrowser(browser.hidden);
+  rootPicker.onchange = () => void goToFolder(rootPicker.value);
+  parentButton.onclick = () => {
+    if (listing?.parent) void goToFolder(listing.parent);
+  };
+  useFolder.onclick = () => {
+    if (!listing) return;
+    selectFolder(listing.path);
+    toggleBrowser(false);
+    browseButton.focus();
+  };
+  if (!p && state.canBrowseProjects) toggleBrowser(true);
+  name.addEventListener("input", () => { nameEdited = !!name.value; });
+  folder.addEventListener("input", () => {
+    if (!browser.hidden) toggleBrowser(false);
+    updateSuggestedName(folder.value);
+  });
+  folder.addEventListener("change", () => updateSuggestedName(folder.value));
   const error = (field, message) => {
     note.textContent = message;
     field.setAttribute("aria-invalid", "true");
@@ -111,6 +259,7 @@ function projectDialog(trigger, p) {
     event.preventDefault();
     const title = name.value.trim();
     const path = wsNormalizePath(folder.value);
+    if (!path) return error(folder, "Choose a workspace folder or enter its full path.");
     if (!title) return error(name, "Give the project a name.");
     if (projects.some((x) => x.id !== p?.id && String(x.name).toLocaleLowerCase() === title.toLocaleLowerCase())) {
       return error(name, "A project already uses this name.");
@@ -128,14 +277,16 @@ function projectDialog(trigger, p) {
       let created;
       const value = $("[name=defaultModel]", d)?.value;
       const chosen = value && models[Number(value)];
-      const selection = chosen ? {defaultModel:{provider:chosen.provider, model:chosen.id}} : {};
+      // A rename must also preserve any effort and speed defaults set by another client.
+      const changed = chosen && (chosen.provider !== current?.provider || chosen.id !== current?.model);
+      const selection = changed ? { defaultModel: { provider: chosen.provider, model: chosen.id } } : {};
       if (p) {
         await api("updateProject", { projectId: p.id, patch: { name: title, workspaceDir: path, ...selection } });
       } else {
         created = await api("createProject", { name: title, workspaceDir: path, ...selection });
       }
       closeDialog();
-      if (chosen) delete state.modelProject;
+      if (changed) delete state.modelProject;
       state.keepScroll = true;
       await refreshWorkspace();
       if (created?.id) {

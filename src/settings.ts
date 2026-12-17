@@ -1,4 +1,4 @@
-import type { PluginContext, SettingsScope } from "@windline/sdk";
+import { settingsPermissions, type PluginContext, type SettingsScope } from "@windline/sdk";
 
 const SETTINGS_METHODS = new Set<keyof SettingsScope>([
   "open",
@@ -90,6 +90,16 @@ export async function settings(ctx: PluginContext, token: string, body: unknown)
   });
 
   const result = await ctx.scopes.call("settings@1", provider, body.method, delegatedInput);
+  if (isRecord(result) && result.code === "DENIED") {
+    const needed = [settingsPermissions.read(provider)];
+    if (body.method === "save" || body.method === "change") needed.push(settingsPermissions.write(provider));
+    if (body.method === "action" && typeof input.actionId === "string" && input.actionId)
+      needed.push(settingsPermissions.action(provider, input.actionId));
+    const missing = needed.filter((permission) => !ctx.permissions.check({ token, permission }).allowed);
+    if (missing.length) {
+      return { ok: false, code: "DENIED", message: `Ask your Windline operator for ${missing.join(" and ")}. Local sign-in also needs these grants on the issuer account.` };
+    }
+  }
   // Scope close has no payload; return a JSON-safe acknowledgement to the HTTP adapter.
   return body.method === "close" && result === undefined ? { ok: true } : result;
 }

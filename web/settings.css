@@ -72,8 +72,66 @@
   .settings-state .grow { flex-basis: 100%; height: 0; }
   .settings-input .settings-control-line { align-items: flex-start; flex-wrap: wrap; }
   .settings-input .settings-secret-state { align-self: center; }
+  .settings-input .settings-field .settings-control-line { flex-wrap: nowrap; align-items: center; }
+  .settings-field .settings-control-line > select { flex: 1; }
+  .page .page-h { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .page .page-h + .sect { margin-top: 0; }
   .settings-display > .lab { flex-basis: 100%; }
   .settings-display-value { flex-basis: 100%; }
   .settings-action { flex-wrap: wrap; gap: 8px; }
   .settings-action .txt { flex-basis: calc(100% - 110px); }
+}
+
+/* The form control anchors the shared Windline choice menu. */
+:where(.app, body > .dialog, .pal-filters) select:not([multiple]) {
+  -webkit-tap-highlight-color: transparent;
+  appearance: none;
+  -webkit-appearance: none;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 7px 36px 7px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23757575' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 11px center / 14px 14px no-repeat;
+  color: var(--text);
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: border-color var(--dur-micro) ease, box-shadow var(--dur-micro) ease, background-color var(--dur-micro) ease;
+}
+:where(.app, body > .dialog, .pal-filters) select:not([multiple]):hover:not(:disabled) { border-color: var(--faint); }
+:where(.app, body > .dialog, .pal-filters) select:not([multiple]):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-color: var(--text); }
+:where(.app, body > .dialog, .pal-filters) select:not([multiple])[aria-invalid="true"] { border-color: var(--danger); }
+:where(.app, body > .dialog, .pal-filters) select:not([multiple]):disabled { color: var(--muted); cursor: default; opacity: .62; }
+:where(.app, body > .dialog, .pal-filters) select:not([multiple]) option { color: var(--text); background: var(--raised); }
+:where(.app, body > .dialog, .pal-filters) select[multiple] {
+  max-width: 100%;
+  padding: 5px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--raised);
+  color: var(--text);
+}
+:where(.app, body > .dialog, .pal-filters) select[multiple] option { padding: 4px 6px; }
+:root[data-theme="dark"] :where(.app, body > .dialog, .pal-filters) select:not([multiple]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23aaaaaa' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+.auth .sel select { background-image: none; padding-right: 36px; }
+
+/* Settings pages read as a page title followed by clearly separated groups. */
+.page > .page-h { margin: 4px 0 22px; padding: 3px 0 14px; border-bottom: 1px solid var(--line); }
+.page > .sect { margin-top: 26px; }
+.page > .page-h + .sect { margin-top: 0; }
+.page > .sect > :is(h2, h3) {
+  margin: 0 0 9px;
+  color: var(--text);
+  font-size: 17px;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: -.01em;
+}
+.settings-group > h3 { padding-bottom: 2px; }
+.settings-group > .settings-group > h3 { font-size: 13.5px; }
+
+@media (max-width: 720px), (max-height: 600px) {
+  :where(.app, body > .dialog, .pal-filters) select:not([multiple]) { min-height: 44px; font-size: 16px; }
 }

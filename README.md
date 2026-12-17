@@ -20,51 +20,42 @@ mkdir "$plugin" &&
 
 Keep the checkout and its dependencies in place. With Core at `df8d551` or later you can also run `windline plugin install --local . --symlink` instead of copying the plugin. The plugin builds its browser bundle at startup. For development, copy changed source and web files into the installed directory and restart the runtime. Use the isolated tests below to run directly from source.
 
-Follow the setup guides for [Agent](https://github.com/windlinehq/agent), your chosen harness, and [localauth](https://github.com/windlinehq/localauth). Have the operator set up the Agent service principal and configure the harness credentials. With localauth installed, provision a new local user once.
+### Local chat with Codex
+
+Install [Agent](https://github.com/windlinehq/agent), [Codex](https://github.com/windlinehq/codex) and [localauth](https://github.com/windlinehq/localauth) in the same Windline home. Stop the regular runtime during setup because plugin commands also start the UI listener. Use the same Core checkout throughout. If needed, substitute `bun ../core/bin/windline.ts` for `windline`.
+
+For a new installation, initialize localauth and create a Core user. Skip these steps if the user can already sign in.
 
 ```sh
 windline plugin localauth setup
 windline user create asher
 ```
 
-### Permissions
+Find your Core user ID in the sidebar account menu or run `windline user list` in the same Windline home. Use `windline user info asher` to check the login attachments for an ID. The ID may differ from your sign-in name.
 
-Core enforces permissions independently of plugin manifests. For local sign-in the dedicated `localauth-issuer` must cover the user’s effective rights. Review these grants together before enrolling the account. This example is for a user who can manage projects and run one provider. Run with Bun from this checkout after setting `WINDLINE_PROVIDER` to the harness plugin name. Keep the regular runtime stopped during administration.
-
-```ts
-import { startCore } from "@windline/core";
-import { inferencePermissions } from "@windline/sdk";
-
-const provider = process.env.WINDLINE_PROVIDER;
-if (!provider) throw new Error("Set WINDLINE_PROVIDER first");
-const core = await startCore({ home: process.env.WINDLINE_HOME });
-try {
-  for (const user of ["asher", "localauth-issuer"]) {
-    for (const permission of [
-      "agent.projects.read", "agent.projects.write", "agent.sessions.create",
-      "inference.models.read", "inference.run",
-      inferencePermissions.providerRun(provider),
-    ]) core.permissions.grantUserPermission(user, permission);
-  }
-} finally {
-  await core.stop();
-}
-```
-
-- Project information is shared under Agent’s project permissions. Session access is owner-based unless the operator grants access explicitly. Avoid blanket session grants to ordinary users.
-- Grant `settings.providers.<provider>.read`, `.write`, or `.action.<id>` as appropriate. Actions and writes also need read access. Provider settings can change behavior for other users. A principal bound to the UI plugin can further restrict access.
-- Grant `ui.files.read` only to people trusted to read the configured workspaces. Apply the same issuer checks for optional grants. Native tools can require additional harness-specific grants.
-- The UI accepts no browser-supplied proof. It verifies the Core token and signs a fresh provider-specific delegation on the server. No UI service account or database access is required.
-
-Finish enrollment with the hidden password prompt and start Core.
+For a trusted local operator, replace `asher` below with that ID. Codex requires native tools. Some actions can run without an Agent prompt. Review the workspace roots first and keep the default read-only Codex sandbox unless you need writes.
 
 ```sh
-windline plugin localauth user attach asher alice
+windline plugin ui setup asher windline-codex --native-tools --settings --browse
+windline config set windline-agent allowUnmediatedNativeTools true
+windline config set windline-codex allowNativeTools true
+```
+
+The setup command grants project management, session creation, model discovery and inference for the selected provider. It covers the user, the localauth issuer and the Agent service, creating a dedicated Agent account if unbound. Existing session ownership rules still apply. A principal bound to the UI plugin can further restrict access. Running setup again adds missing grants and preserves existing permissions. Omitting a flag does not revoke prior grants.
+
+- `--native-tools` grants `inference.native_tools.use`. Both operator configuration switches above are also required.
+- `--settings` grants read and write access to shared Agent and selected provider settings. Changes can affect other users.
+- `--browse` allows listing directory names within `projectRoots`, falling back to `fileRoots` and then the server account’s home directory. Set narrow roots on shared systems. Manual path entry works without this grant.
+- `--files` independently grants the file viewer access inside configured file roots. Omit it to keep disk reads disabled for a new account.
+
+For a new sign-in, run `windline plugin localauth user attach asher alice` and enter a password at the hidden prompts. This links the username `alice` to Core user `asher`. Check `windline plugin codex status` and use `windline plugin codex login` if needed. The plugin has its own Codex home.
+
+```sh
 windline config validate
 windline runtime start
 ```
 
-Open [Windline](http://127.0.0.1:7418/) and sign in with username `alice`. Choose an absolute project folder and select a model in the composer. If the CLI on PATH uses a different Core, run `bun ../core/bin/windline.ts` in its place.
+Open [Windline](http://127.0.0.1:7418/), sign in and add a project. The composer indicates missing run permissions or configuration before sending. The lightning button selects Fast when the provider offers it.
 
 ## Configuration
 
@@ -100,11 +91,12 @@ Restart the service and open `https://box.example.ts.net:7418`. Reload renewed c
 
 The UI validates the request host, port and scheme and requires same-origin API submissions. Forwarded headers cannot override these checks. Public hosting and TLS termination at a reverse proxy are unsupported.
 
-### File viewer
+### Project browser and file viewer
 
 ```toml
 [windline-ui]
 port = 7418
+projectRoots = ["/srv/windline/workspaces"]
 fileRoots = ["/srv/windline/workspaces"]
 
 [windline-agent]
@@ -124,10 +116,11 @@ Disk reads are disabled by default. On Linux with procfs, a file must be a singl
 
 ## Development and verification
 
-The HTTPS test generates a temporary certificate with the OpenSSL CLI. The integration suite expects sibling `core`, `agent`, and `localauth` checkouts with dependencies installed. Build the sibling SDK first. Browser checks also use Node and Chromium.
+The HTTPS test generates a temporary certificate with the OpenSSL CLI. The integration suite expects sibling `core`, `agent`, `codex`, and `localauth` checkouts with dependencies installed. Build the sibling SDK first. Browser checks also use Node and Chromium.
 
 ```sh
 (cd ../agent && bun install)
+(cd ../codex && bun install)
 (cd ../localauth && bun install)
 bun run typecheck
 bun test
@@ -136,7 +129,7 @@ bunx playwright install chromium
 bun run browser
 ```
 
-Set `CHROMIUM` for an existing executable, `SCREENSHOTS` for a different output folder, and `REFERENCE_URL` for a running local prototype. The browser journey compares the main panel, header, composer, input, and toolbar geometry with that reference at desktop and mobile sizes. It writes PNGs to the ignored screenshots directory. The tests create temporary homes and accounts, exercise real Core, Agent and localauth, and remove the homes on shutdown. Only the test plugin supplies deterministic inference. No paid model, provider credentials or existing user data are needed.
+Set `CHROMIUM` for an existing executable, `SCREENSHOTS` for a different output folder, and `REFERENCE_URL` for a running local prototype. The browser journey compares the main panel, header, composer, input, and toolbar geometry with that reference at desktop and mobile sizes. It writes PNGs to the ignored screenshots directory. The tests create temporary homes and accounts, exercise real Core, Agent and localauth, and remove the homes on shutdown. The browser journey uses deterministic test inference. The Codex integration suite runs the real Windline Codex plugin against its local test app-server. No paid model, provider credentials or existing user data are needed.
 
 The server entry and lifecycle are in `src/index.ts`. The typed scope adapters, session store, asset builder, file checks, and event stream are separate modules under `src`. The browser transport, state reconciliation, user actions, and presentation live in `web`. The transcript mapper is TypeScript. The interactive shell retains the prototype’s classic scripts and keyed DOM updates. Type checking covers the TypeScript modules, and browser tests cover the JavaScript integration.
 

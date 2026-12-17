@@ -16,6 +16,7 @@ function modelRef(ref, effort, fast) {
 
 async function chooseModel(s, ref, effort, fast) {
   if (!s) {
+    state.modelChosen = true;
     state.newModel = ref;
     state.newEffort = effort;
     state.fast = fast;
@@ -55,8 +56,8 @@ async function submit() {
   if (!files.length && !draft.trim()) return;
   const ref = s ? s.model : state.newModel;
   const selected = model(ref);
-  if (!selected) {
-    toast("Choose an available model first.");
+  if (!selected || selected.runBlockedReason) {
+    $(".model-notice button")?.focus();
     return;
   }
   if (selected.supportsImages === false && files.some((f) => f.mimeType.startsWith("image/"))) {

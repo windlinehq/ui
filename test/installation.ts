@@ -79,7 +79,7 @@ async function linkDependencies(pluginDirectory: string, repository: string): Pr
   await symlink(dependencies, join(pluginDirectory, "node_modules"), "dir");
 }
 
-async function writeSiblingPlugin(home: string, repositoryName: "agent" | "localauth" | "ui"): Promise<void> {
+async function writeSiblingPlugin(home: string, repositoryName: "agent" | "localauth" | "ui" | "codex"): Promise<void> {
   const repository = join(root, repositoryName);
   const sourceManifest = JSON.parse(await readFile(join(repository, "windline.json"), "utf8")) as {
     name: string;
@@ -141,7 +141,9 @@ type TestListener = {
   tls?: { certFile: string; keyFile: string };
 };
 
-function writeConfig(home: string, workspace: string, port: number, network: TestListener): Promise<void> {
+type CodexFixture = { path: string; native: boolean };
+
+function writeConfig(home: string, workspace: string, port: number, network: TestListener, codex?: CodexFixture): Promise<void> {
   const config = [
     "[windline-ui]",
     `port = ${port}`,
@@ -151,8 +153,11 @@ function writeConfig(home: string, workspace: string, port: number, network: Tes
     `fileRoots = [${JSON.stringify(workspace)}]`,
     "",
     "[windline-agent]",
-    `defaultModel = { provider = ${JSON.stringify(inferenceProvider)}, model = ${JSON.stringify(inferenceModel)}, effort = "medium", fast = true }`,
     `allowedWorkspaceRoots = [${JSON.stringify(workspace)}]`,
+    ...(codex ? [
+      `allowUnmediatedNativeTools = ${codex.native}`,
+      "[windline-codex]", `codexPath = ${JSON.stringify(codex.path)}`, `allowNativeTools = ${codex.native}`,
+    ] : [`defaultModel = { provider = ${JSON.stringify(inferenceProvider)}, model = ${JSON.stringify(inferenceModel)}, effort = "medium", fast = true }`]),
     "",
   ].join("\n");
   return writeFile(join(home, "config.toml"), config);
@@ -195,7 +200,7 @@ async function enrollLocalUser(home: string, userId: string, username: string, p
  * Creates an isolated local install with the real sibling plugins and test-only
  * inference. The home and credentials live until close() removes the fixture.
  */
-export async function installation(network: TestListener = {}): Promise<Installation> {
+export async function installation(network: TestListener = {}, codex?: CodexFixture): Promise<Installation> {
   const home = await mkdtemp(join(tmpdir(), "windline-ui-installation-"));
   let activeCore: Core | undefined;
   try {
@@ -207,13 +212,12 @@ export async function installation(network: TestListener = {}): Promise<Installa
       writeSiblingPlugin(home, "localauth"),
       writeSiblingPlugin(home, "agent"),
       writeSiblingPlugin(home, "ui"),
-      writeInferencePlugin(home),
+      codex ? writeSiblingPlugin(home, "codex") : writeInferencePlugin(home),
     ]);
-    await writeConfig(home, workspace, port, network);
-
+    await writeConfig(home, workspace, port, network, codex);
+    const provider = codex ? "windline-codex" : inferenceProvider;
     const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
     const userId = `viewer-${suffix}`;
-    const serviceUserId = `agent-service-${suffix}`;
     const username = `viewer-${suffix}`;
     const password = randomBytes(32).toString("base64url");
 
@@ -221,36 +225,23 @@ export async function installation(network: TestListener = {}): Promise<Installa
     if (
       !activeCore.providers("auth@1").includes("localauth") ||
       !activeCore.providers("agent@1").includes("windline-agent") ||
-      !activeCore.providers("inference@1").includes(inferenceProvider)
+      !activeCore.providers("inference@1").includes(provider)
     ) {
       throw new Error("The real Core, localauth, agent, or fixture inference plugin failed to start.");
     }
 
     const permissions = activeCore.permissions;
     permissions.createUser(userId);
-    permissions.createUser(serviceUserId);
-    permissions.attachPrincipal("plugin:windline-agent", serviceUserId);
     await activeCore.runPlugin("localauth", ["setup"]);
-
-    for (const permission of viewerPermissionNodes) {
-      permissions.grantUserPermission(userId, permission);
-      permissions.grantUserPermission("localauth-issuer", permission);
-    }
-    const agentRuntimePermissions = [
-      agentPermissions.projectsRead,
-      agentPermissions.projectsWrite,
-      agentPermissions.sessionsCreate,
-      agentPermissions.sessionsAll,
-      inferencePermissions.modelsRead,
-      inferencePermissions.run,
-      inferencePermissions.providerRun(inferenceProvider),
-    ];
-    for (const permission of agentRuntimePermissions) {
-      permissions.grantUserPermission(serviceUserId, permission);
-    }
+    const args = ["setup", userId, provider, "--files", "--browse"];
+    if (!codex || codex.native) args.push("--settings");
+    if (codex?.native) args.push("--native-tools");
+    assert.equal(await activeCore.runPlugin("windline-ui", args), 0);
 
     await activeCore.stop();
     activeCore = undefined;
+    // Also exercise the documented shorthand through Core on an existing setup.
+    if (codex) runLocalCli(home, ["plugin", "ui", ...args]);
     await enrollLocalUser(home, userId, username, password);
 
     activeCore = await startCore({ home, log() {} });

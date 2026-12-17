@@ -17,6 +17,7 @@ const scripts = [
   "state",
   "actions",
   "app",
+  "choices",
 ];
 const styles = ["style", "settings", "transcript", "live"];
 const file = (name: string) => Bun.file(join(root, name));
