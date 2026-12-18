@@ -175,6 +175,7 @@ export function map(
   const turns: MutableTurn[] = [];
   const turnByMessageId = new Map<string, MutableTurn>();
   const turnByRunId = new Map<string, MutableTurn>();
+  const workedMs = new Map<MutableTurn, number>();
   const filesByPath = new Map<string, TranscriptFile>();
   let current: MutableTurn | undefined;
 
@@ -355,7 +356,12 @@ export function map(
   for (const run of orderedRuns) {
     if (run.kind !== "turn") continue;
     const turn = (run.messageId ? turnByMessageId.get(run.messageId) : undefined) ?? turnByRunId.get(run.runId);
-    if (turn) attachRun(turn, run);
+    if (!turn) continue;
+    attachRun(turn, run);
+    // A completion can resume the same visible turn after an idle gap.
+    const start = run.startedAt && time(run.startedAt);
+    const end = run.endedAt && time(run.endedAt);
+    if (start && end && end >= start) workedMs.set(turn, (workedMs.get(turn) ?? 0) + (end - start));
   }
 
   for (const turn of turns) {
@@ -373,7 +379,8 @@ export function map(
     if (run.status === "failed" || run.outcome === "failed")
       turn.failed = run.error || run.errorCode || "Run failed";
     if (run.endedAt) turn.endAt = Math.max(turn.endAt ?? 0, time(run.endedAt));
-    if (run.startedAt && run.endedAt) turn.took = elapsed(time(run.startedAt), time(run.endedAt));
+    const duration = workedMs.get(turn);
+    if (!turn.live && duration !== undefined) turn.took = elapsed(duration);
     if (run.usage) turn.usage = { ...run.usage };
     if (turn.live) turn.endAt = undefined;
   }
@@ -814,9 +821,8 @@ function findExitCode(output: string): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
-function elapsed(start: number, end: number): string | undefined {
-  if (!start || !end || end < start) return undefined;
-  const seconds = Math.floor((end - start) / 1000);
+function elapsed(duration: number): string {
+  const seconds = Math.floor(duration / 1000);
   if (seconds < 60) return seconds + "s";
   return Math.floor(seconds / 60) + "m " + (seconds % 60) + "s";
 }

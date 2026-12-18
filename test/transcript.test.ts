@@ -178,6 +178,17 @@ test("maps messages, tools, notices, compaction, usage, attachments and changed 
   expect(messages.map((item) => item.id)).toEqual(originalOrder);
 });
 
+test("work time includes both runs around an interrupt and excludes the idle gap", () => {
+  const prompt = message({ id: "prompt", seq: 1, role: "user", kind: "user", runId: "start", parts: [] });
+  const resume = message({ id: "event", seq: 2, role: "user", kind: "internal", runId: "resume", parts: [] });
+  const runs = [
+    run({ runId: "start", status: "completed", startedAt, endedAt: "2026-01-01T00:00:15.000Z" }),
+    run({ runId: "resume", status: "completed", createdAt: "2026-01-01T00:00:30.000Z",
+      startedAt: "2026-01-01T00:00:30.000Z", endedAt: "2026-01-01T00:00:31.000Z" }),
+  ];
+  expect(map([prompt, resume], runs, null).turns[0].took).toBe("16s");
+});
+
 test("merges live deltas into the matching turn and reports cancellation", () => {
   const messages = [
     message({
