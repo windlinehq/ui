@@ -34,6 +34,7 @@ const state = {
   newModel: emptyModel,
   newEffort: "High",
   fast: false,
+  approvalMode: "manual",
   viewer: { open: false, tabs: [], active: "__files", mode: Object.create(null) },
   openTraces: new Set(),
   openSteps: new Set(),
@@ -43,6 +44,14 @@ const state = {
   context: Object.create(null),
 };
 const FALLBACK_PROJECT = { id: "", name: "Add project", path: "" };
+const approvalChanges = new Set();
+const APPROVAL_MODES = [
+  { id: "manual", name: "Manual" },
+  { id: "auto", name: "Auto" },
+  { id: "bypass", name: "Bypass" },
+  { id: "restricted", name: "Restricted" },
+];
+const approvalMode = (id) => APPROVAL_MODES.find((item) => item.id === id) || APPROVAL_MODES[0];
 
 const harness = (id) => HARNESS_MAP.get(id);
 const model = ([h, m]) => MODEL_MAP.get(h)?.get(m);
@@ -79,14 +88,14 @@ function clock(t) {
 }
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-// A model's mark; when the harness has its own different mark it rides along as a corner badge.
+// A model's mark. When another harness runs it, both show as a pair: the harness, then the model over it.
 function markFor(ref, cls = "") {
   const h = harness(ref[0]);
   const m = model(ref);
   if (!m || !h) return mark(15);
   const own = m.logo || h.logo;
-  const badge = own !== h.logo ? `<span class="badge" title="Runs on ${esc(h.name)}">${logoSpan(h.logo)}</span>` : "";
-  return `<span class="mk ${cls}" aria-hidden="true">${logoSpan(own)}${badge}</span>`;
+  if (!own || !h.logo || own === h.logo) return `<span class="mk ${cls}" aria-hidden="true">${logoSpan(own)}</span>`;
+  return `<span class="mk logo-pair pair-${own} ${cls}" aria-hidden="true">${logoSpan(h.logo, "harness")}${logoSpan(own)}</span>`;
 }
 function modelLabel(ref) {
   const h = harness(ref[0]);
@@ -102,12 +111,6 @@ function ring(pct, size = 16, w = 2) {
 const bolt = () => `<svg class="icon bolt" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><path d="M13.5 2 4.6 13.4a.6.6 0 0 0 .5 1h5.6l-1.2 7.4c-.1.6.6.9 1 .4l8.9-11.4a.6.6 0 0 0-.5-1h-5.6l1.2-7.4c.1-.6-.6-.9-1-.4Z"/></svg>`;
 const tokens = (n) => (n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : n<1000?String(n):Math.round(n / 1000) + "K");
 const ctxSize = m => m?.contextWindow;
-
-function levels(effort, list) {
-  const n = list.length || 1;
-  const on = Math.max(1, list.indexOf(effort) + 1);
-  return `<span class="levels" aria-hidden="true">${list.map((_, i) => `<i class="${i < on ? "on" : ""}" style="height:${4 + Math.round((8 * (i + 1)) / n)}px"></i>`).join("")}</span>`;
-}
 
 // ---------- render ----------
 
@@ -143,7 +146,7 @@ function renderSignin(r, prev, moved) {
   state.route = r;
   delete app.dataset.viewer; delete app.dataset.drawer; delete app.dataset.nav;
   app.dataset.view = "signin";
-  document.documentElement.dataset.theme = theme();
+  applyTheme();
   document.documentElement.dataset.motion = reduced() ? "reduce" : "";
   Motion.patch(app, WindlineAuth.view(), { way, animate: !!prev && !app.classList.contains("is-booting"), flip: false });
   WindlineAuth.after(!wasSignin || prev.provider !== r.provider);
@@ -168,11 +171,13 @@ function render(opts = {}) {
     const saved = histories.get(prev?.id);
     if (oldScroll && saved) saved.scrollTop = oldScroll.scrollTop + oldScroll.clientHeight >= oldScroll.scrollHeight - 48 ? null : oldScroll.scrollTop;
     closeMenu();
+    closeProjects();
     if (state.find?.id !== r.id) { state.find = null; CSS.highlights?.delete("match"); }
     if (prev?.id !== r.id) state.viewer = { open: false, tabs: [], active: "__files", mode: Object.create(null) };
   }
   state.route = r;
   if (r.view === "new" && state.modelProject !== state.project) {
+    state.approvalMode = "manual";
     state.modelProject=state.project;
     state.newModel=defaultModel();
     state.modelChosen=false;
@@ -182,23 +187,20 @@ function render(opts = {}) {
   }
   if (r.view === "session") { const s = session(r.id); if (s.project !== state.project) state.project = s.project; if (s.unread) delete s.unread; }
   const way = !prev ? "rise" : depth(r) > depth(prev) ? "fwd" : depth(r) < depth(prev) ? "back" : "rise";
-  // The composer glides between the landing spot and the bottom; the landing heading fades where it stood.
+  // Glide only the composer. Remove the greeting before the transcript appears.
   const comp = $("#composer");
   const chatSwap = prev && moved && !fromSignin && prev.view !== "settings" && r.view !== "settings" && (prev.view === "new") !== (r.view === "new");
   const compFrom = chatSwap && comp ? comp.getBoundingClientRect() : null;
-  if (chatSwap && prev.view === "new") Motion.ghost($(".empty"));
   const sc = $("#scroll");
   state.atBottom = sc ? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 48 : true;
   const viewerOpen = state.viewer.open && r.view === "session";
-  const prevNav = app.dataset.nav;
   const prevViewer = app.dataset.viewer;
-  const stageEl = $(".stage");
-  const stageLeft = prevNav && prevNav !== state.nav && !phone() && stageEl ? stageEl.getBoundingClientRect().left : null;
   const viewerToggled = prevViewer && prevViewer !== (viewerOpen ? "open" : "closed");
   app.dataset.nav = state.nav;
   app.dataset.viewer = viewerOpen ? "open" : "closed";
   app.dataset.drawer = state.drawer ? "open" : "closed";
-  document.documentElement.dataset.theme = theme();
+  app.dataset.sidebar = state.settings.sidebarLayout === "Two-line" ? "two-line" : "one-line";
+  applyTheme();
   document.documentElement.dataset.motion = reduced() ? "reduce" : "";
   const hasFiles = viewerOpen && (FILES[r.id] || []).length > 0;
   Motion.patch(app, `
@@ -215,14 +217,14 @@ function render(opts = {}) {
     animate: !!prev && !app.classList.contains("is-booting"),
     flip: opts.flip !== false,
     skipAttr: (el, name) => (el === menuTrigger && (name === "aria-expanded" || name === "aria-controls"))
-      || (el.id === "model-blocker" && name === "open"),
+      || (el.id === "model-blocker" && name === "open")
+      || (name === "aria-expanded" && el.dataset.act === "approval-details"),
   });
-  if (stageLeft !== null) Motion.slidePane($(".stage"), stageLeft);
   if (viewerToggled && viewerOpen && !reduced() && matchMedia("(min-width: 1181px)").matches) {
     const vEl = $(".viewer");
     if (vEl) vEl.animate([{ transform: "translate3d(24px, 0, 0)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 220, easing: "cubic-bezier(.22, 1, .36, 1)" });
   }
-  if (menuTrigger && !menuTrigger.isConnected) closeMenu();
+  if (menuTrigger && (!menuTrigger.isConnected || (menuEl?.classList.contains("mp") && menuTrigger.disabled))) closeMenu();
   if (compFrom) Motion.glide($("#composer"), compFrom);
   if (chatSwap && r.view === "new") Motion.enter($(".empty"));
   if (fromSignin && !reduced()) Motion.enter($(".stage"));
@@ -231,16 +233,31 @@ function render(opts = {}) {
   if (moved && r.id) loadSession(r.id).catch(error=>sessionError(r.id,error));
 }
 
+function applyTheme() {
+  if (window.WindlineThemes) {
+    // Migrate legacy single-field themePack selection if someone had a theme ID stored in state.settings.theme
+    if (!state.settings.themePack && state.settings.theme && !["System", "Light", "Dark"].includes(state.settings.theme)) {
+      state.settings.themePack = state.settings.theme;
+      state.settings.theme = "System";
+    }
+    return window.WindlineThemes.apply(state.settings.themePack || "mono", state.settings.theme, mqDark.matches);
+  }
+  const t = theme();
+  document.documentElement.dataset.theme = t;
+  return t;
+}
+
 function theme() {
-  const t = state.settings.theme;
-  if (t === "Light" || t === "Dark") return t.toLowerCase();
-  return mqDark.matches ? "dark" : "light";
+  const m = state.settings.theme;
+  const resolved = m === "Light" || m === "Dark" ? m.toLowerCase() : mqDark.matches ? "dark" : "light";
+  const pack = window.WindlineThemes?.byId(state.settings.themePack || "mono");
+  if (pack && !pack.modes) return pack.scheme;
+  return resolved;
 }
 
 function sideTop(extra = "") {
   return `<div class="side-top">${extra || `<span class="brand">${mark(26, "Windline")}</span>`}
-    ${extra ? "" : `<button class="ibtn" data-act="history" title="Session history" aria-label="Session history" aria-haspopup="dialog">${icon("history")}</button>
-    <button class="ibtn" data-act="palette" title="Search (${isMac ? "⌘" : "Ctrl+"}K)" aria-label="Search" aria-haspopup="dialog">${icon("search")}</button>
+    ${extra ? "" : `<button class="ibtn" data-act="palette" title="Search (${isMac ? "⌘" : "Ctrl+"}K)" aria-label="Search" aria-haspopup="dialog">${icon("search")}</button>
     <button class="ibtn" data-act="new" title="New session" aria-label="New session">${icon("square-pen")}</button>`}
     <button class="ibtn collapse" data-act="collapse" title="Collapse sidebar (${isMac ? "⌘" : "Ctrl+"}B)" aria-label="Collapse sidebar">${icon("panel-left")}</button></div>`;
 }
@@ -268,12 +285,18 @@ function sideSessions(r) {
     .map(([h, l]) => `<h2 class="group-h" data-k="g:${h}" data-fx="rise">${h}</h2>${l.map((s) => kidRow(s, r)).join("")}`)
     .join("") + (sorted.length>visible.length ? '<button class="btn quiet" data-act="more-sessions">Show more sessions</button>' : "");
   return `${sideTop()}
-    <div class="side-block">
-      <button class="row-btn project-btn" data-act="project-menu" aria-haspopup="dialog" aria-expanded="false">
-        ${icon("folder")}<span class="grow"><span class="name">${esc(p.name)}</span><span class="path">${esc(p.path)}</span></span>${icon("chevrons-up-down", "trail")}
-      </button>
+    <div class="session-stack">
+      <div class="project-slot"><div class="project-content">
+        <button class="row-btn project-btn" data-act="project-menu" aria-controls="projects" aria-expanded="${!!$(".project-menu")}">
+          ${icon("folder")}<span class="grow name">${esc(p.name)}</span>${icon("chevrons-up-down", "trail")}
+        </button>
+        <div class="is-frozen" id="projects" data-k="projects"></div>
+      </div></div>
+      <div class="session-viewport">
+        <nav class="list fade" data-k="list:${p.id}" data-fx="stagger" data-flip aria-label="Sessions in ${esc(p.name)}">${rows || (p.id ? `<div class="list-empty">No active sessions<button class="btn quiet" data-act="history">View history</button></div>` : "")}</nav>
+      </div>
     </div>
-    <nav class="list fade" data-k="list:${p.id}" data-fx="stagger" data-flip aria-label="Sessions in ${esc(p.name)}">${rows || (p.id ? `<div class="list-empty">No active sessions<button class="btn quiet" data-act="history">View history</button></div>` : "")}</nav>
+    <div class="detach-session">${icon("corner-left-up")}Move to top level</div>
     <div class="side-foot">
       <button class="row-btn account" data-act="account" aria-haspopup="menu" aria-expanded="false"><span class="avatar" aria-hidden="true">${esc(WindlineAuth.userId.slice(0,2).toUpperCase())}</span><span class="grow">${esc(WindlineAuth.userId)}</span></button>
       <a class="ibtn" href="#/settings" title="Settings" aria-label="Settings">${icon("settings")}</a>
@@ -291,7 +314,7 @@ function statusOf(s) {
 
 function srow(s, r) {
   const cur = r.view === "session" && r.id === s.id;
-  return `<div class="srow" data-k="s:${s.id}" data-fx="row" ${cur ? 'aria-current="page"' : ""} ${s.unread ? "data-unread" : ""}>
+  return `<div class="srow" data-session="${s.id}" data-k="s:${s.id}" data-fx="row" ${cur ? 'aria-current="page"' : ""} ${s.unread ? "data-unread" : ""}>
     <a href="#/s/${s.id}">${kidMark(s)}<span class="t">${esc(s.title)}</span>${statusOf(s)}<span class="when" data-k="when">${rel(s.at)}</span></a>
     <button class="ibtn sm more" data-act="row-menu" data-id="${s.id}" aria-label="Actions for ${esc(s.title)}" aria-haspopup="menu" aria-expanded="false">${icon("ellipsis")}</button>
   </div>`;
@@ -304,7 +327,6 @@ function rail(r) {
     <div class="sep"></div>
     <button class="ibtn" data-act="new" aria-label="New session" title="New session">${icon("square-pen")}</button>
     <button class="ibtn" data-act="palette" aria-label="Search" aria-haspopup="dialog" title="Search (${isMac ? "⌘" : "Ctrl+"}K)">${icon("search")}</button>
-    <button class="ibtn" data-act="history" title="Session history" aria-label="Session history" aria-haspopup="dialog">${icon("history")}</button>
     <button class="ibtn" data-act="expand" aria-label="Sessions${waiting ? `, ${waiting} waiting on you` : ""}" title="Sessions">${icon("list")}${waiting ? `<span class="badge" data-k="b:${waiting}" data-fx="pop">${waiting}</span>` : ""}</button>
     <div class="spacer"></div>
     <a class="ibtn" href="#/settings" aria-label="Settings" title="Settings" ${r.view === "settings" ? 'aria-pressed="true"' : ""}>${icon("settings")}</a>
@@ -334,10 +356,10 @@ function mainChat(r) {
        <button class="ibtn" data-act="session-menu" data-id="${s.id}" aria-label="Session actions" aria-haspopup="menu" aria-expanded="false">${icon("ellipsis")}</button>`
     : "";
   const title = s ? esc(s.title) : "New session";
-  const head = bar(`${s ? kidUp(s) : ""}<h1 data-k="h:${s ? s.id : "new"}" data-fx="rise"><span class="crumb">${esc(p.name)}</span><span class="crumb-sep">/</span>${s ? kidCrumb(s) : ""}${title}</h1>`, right);
+  const head = bar(`${s ? kidUp(s) : ""}<h1 data-k="project:${esc(p.id)}" data-fx="rise"><span class="crumb">${esc(p.name)}</span><span class="crumb-sep">/</span><span data-k="session:${s ? s.id : "new"}" data-fx="rise">${s ? kidCrumb(s) : ""}${title}</span></h1>`, right);
   if (!s) {
     const g = greeting();
-    return `${head}<div class="landing" data-k="landing"><div class="empty">${windMark()}<h2 data-k="g:${esc(g)}" data-fx="rise">${esc(g)}</h2><p class="sub">Working in <button type="button" class="proj-link" data-act="project-menu" aria-haspopup="dialog" aria-expanded="false" aria-label="Switch project: ${esc(p.name)}">${esc(p.name)}</button></p></div>${composer(null)}</div>`;
+    return `${head}<div class="landing" data-k="landing"><div class="empty">${windMark()}<h2 data-k="g:${esc(g)}" data-fx="rise">${esc(g)}</h2><p class="sub">Working in <button type="button" class="proj-link" data-act="project-menu" aria-controls="projects" aria-expanded="${!!$(".project-menu")}" aria-label="Switch project: ${esc(p.name)}">${esc(p.name)}</button></p></div>${composer(null)}</div>`;
   }
   const footer = s.archived
     ? `<div class="archive-banner">${icon("archive")}Archived session<button class="btn" data-act="restore">Restore</button></div>`
@@ -406,7 +428,19 @@ function conversation(s) {
   return rows.join("");
 }
 
-function turnSig(s, t, i, isLast) {
+const tokenCount = new Intl.NumberFormat();
+function replyUsage(usage) {
+  if (!usage) return "";
+  const counts = [
+    ["in", usage.inputTokens], ["out", usage.outputTokens], ["reasoning", usage.reasoningTokens],
+    ["cache read", usage.cacheReadTokens], ["cache write", usage.cacheWriteTokens], ["context", usage.contextTokens],
+  ].filter(([, value]) => Number.isFinite(value));
+  if (!counts.length) return "";
+  return `<div class="reply-usage" data-k="usage">${counts.map(([label, value]) =>
+    `<span>${tokenCount.format(value)} ${label}</span>`).join("")}</div>`;
+}
+
+function turnSig(s, t, i, isLast, usage) {
   if (t.live || t.queued) return "";
   const key = s.id + ":" + encodeURIComponent(t.messageId);
   const traceOpen = state.openTraces.has(key) || !state.settings.hideWork ? 1 : 0;
@@ -416,7 +450,7 @@ function turnSig(s, t, i, isLast) {
   }
   const ref = t.model || s.model;
   const retryable = (t.stopped || t.failed) && !s.archived && canChange(s) && isLast ? 1 : 0;
-  return ` data-sig="${s.id}|${i}|${t.at}|${isLast}|${t.blocks.length}|${t.steps?.length || 0}|${traceOpen}|${openSteps}|${s.archived ? 1 : 0}|${retryable}|${canChange(s)}|${esc(ref[0])}/${esc(ref[1])}|${state.settings.timeFormat}|${esc(kidSig(s, i))}|${esc(t.lastMessageId)}|${t.live}|${!!t.failed}|${!!t.stopped}|${t.files ? t.files.map((f) => WindlineAttach._blobs.has(f.blobId) ? 1 : 0).join("") : ""}"`;
+  return ` data-sig="${s.id}|${i}|${t.at}|${isLast}|${t.blocks.length}|${t.steps?.length || 0}|${traceOpen}|${openSteps}|${s.archived ? 1 : 0}|${retryable}|${canChange(s)}|${esc(ref[0])}/${esc(ref[1])}|${state.settings.timeFormat}|${usage}|${esc(kidSig(s, i))}|${esc(t.lastMessageId)}|${t.live}|${!!t.failed}|${!!t.stopped}|${t.files ? t.files.map((f) => WindlineAttach._blobs.has(f.blobId) ? 1 : 0).join("") : ""}"`;
 }
 
 function turnHtml(s, t, i, isLast = false) {
@@ -424,7 +458,8 @@ function turnHtml(s, t, i, isLast = false) {
   const lbl = modelLabel(ref);
   const streaming = t.live;
   const done = !t.live && !t.queued;
-  return `<article class="turn" data-turn="${i}" data-k="t:${esc(t.messageId)}" data-fx="rise"${turnSig(s, t, i, isLast)}>
+  const usage = done && state.settings.showTokenUsage && t.usage ? t.usage : null;
+  return `<article class="turn" data-turn="${i}" data-k="t:${esc(t.messageId)}" data-fx="rise"${turnSig(s, t, i, isLast, usage ? esc(JSON.stringify(usage)) : "")}>
     ${WindlineAttach.messageHtml(t.files, s.id, i)}${t.prompt ? `<div class="prompt">${esc(t.prompt)}</div>` : ""}
     <div class="prompt-meta"><time>${clock(t.at)}</time>
       ${t.prompt ? `<button class="ibtn sm" data-act="copy" data-prompt data-turn="${i}" aria-label="Copy message" title="Copy">${icon("copy")}</button>` : ""}
@@ -444,7 +479,7 @@ function turnHtml(s, t, i, isLast = false) {
         ${t.blocks.length ? `<button class="ibtn sm" data-act="copy" data-turn="${i}" aria-label="Copy reply" title="Copy">${icon("copy")}</button>` : ""}
         ${!s.archived && !isLast && canChange(s) ? `<button class="ibtn sm" data-act="rewind" data-turn="${i}" aria-label="Rewind to here" title="Rewind to here">${icon("history")}</button>` : ""}
         <button class="ibtn sm" data-act="fork" ${canChange(s) ? "" : "disabled"} data-turn="${i}" data-id="${s.id}" aria-label="Fork from here" title="Fork from here">${icon("git-fork")}</button>
-      </div>` : ""}
+      </div>${replyUsage(usage)}` : ""}
     </div>
   </article>`;
 }
@@ -515,14 +550,13 @@ function syncSend() {
   if (!send) return;
   const key = draftKey();
   const input = $("#input");
-  send.disabled = !!modelBlocker(session(state.route?.id)?.model || state.newModel) || sending.has(key) || !!session(state.route?.id)?.compacting || WindlineAttach.busy(key) || (!(input && input.value.trim()) && !WindlineAttach.has(key));
+  send.disabled = !!modelBlocker(session(state.route?.id)?.model || state.newModel) || sending.has(key) || approvalChanges.has(key) || !!session(state.route?.id)?.compacting || WindlineAttach.busy(key) || (!(input && input.value.trim()) && !WindlineAttach.has(key));
 }
 function attachMenu(t) {
   const touch = matchMedia("(pointer: coarse)").matches;
   openMenu(t, `<button class="mi" role="menuitem" data-pick="image">${icon("image")}<span class="grow">${touch ? "Photos" : "Images"}</span></button>`
-    + `<button class="mi" role="menuitem" data-pick="file">${icon("file")}<span class="grow">Files</span></button>`
-    + `<p class="att-menu-note">${touch ? "" : "Or paste or drop them here. "}Up to ${WindlineAttach.MAX_FILES} files, ${WindlineAttach.size(WindlineAttach.MAX_BYTES)} each. Files are uploaded when you send.</p>`,
-    { above: true, label: "Attach", cls: "att-menu" });
+    + `<button class="mi" role="menuitem" data-pick="file">${icon("file")}<span class="grow">Files</span></button>`,
+    { above: true, label: "Attach", cls: "choice-menu att-menu" });
   onMenu((it) => {
     const kind = it.dataset.pick;
     const key = draftKey();
@@ -555,10 +589,10 @@ document.addEventListener("keydown", (e) => {
 
 function composer(s) {
   const ref = s ? s.model : state.newModel;
-  const m = model(ref) || {efforts:[]};
-  const chosen = s ? s.effort : state.newEffort;
-  const effort = m.efforts.includes(chosen) ? chosen : s ? "Default" : preferredEffort(m);
   const lbl = modelLabel(ref);
+  const chosen = model(ref);
+  const chipEffort = chosen?.efforts.includes(s ? s.effort : state.newEffort) ? (s ? s.effort : state.newEffort) : "";
+  const chipFast = !!chosen?.fast && !!(s ? s.fast : state.fast);
   const ask = s?.interactions?.[0];
   const busy = !!s?.activeRunId || !!s?.compacting;
   const dkey = s ? s.id : "__new";
@@ -566,10 +600,13 @@ function composer(s) {
   const blocker = modelBlocker(ref);
   const canSend = !blocker && (!!draft.trim() || WindlineAttach.has(dkey));
   const ctx = s ? state.context[s.id] : 0;
+  const ctxLabel = ctx != null ? ctx + "% used" : s?.usage?.contextTokens != null
+    ? s.usage.contextTokens.toLocaleString() + " tokens used" : "usage not reported";
   const askHtml = interactionHtml(ask) + queueHtml(s);
   return `<div class="composer-wrap" data-k="composer">
     ${s ? `<button type="button" class="jump" data-act="jump" aria-label="Jump to latest" title="Jump to latest">${icon("arrow-down")}</button>` : ""}
-    <form class="composer ${ask ? "asking" : ""}" id="composer" autocomplete="off">
+    <div class="composer ${ask ? "asking" : ""}" id="composer">
+    <form id="message-form" autocomplete="off">
       ${blocker ? `<div class="model-notice" role="status" data-k="model-notice" data-fx="fold">
         ${icon("circle-alert")}<details id="model-blocker"><summary>${model(ref) ? esc(harness(ref[0]).name) + " needs setup" : "Choose a model"} ${icon("chevron-down")}</summary>
           <p>${esc(blocker)}</p></details>
@@ -582,18 +619,72 @@ function composer(s) {
       <textarea id="input" ${blocker ? 'aria-describedby="model-blocker"' : ""} rows="1" placeholder="${ask ? "Queue a reply" : s ? "Reply" : "Describe a task"}">${esc(draft)}</textarea>
       <div class="tools">
         <button type="button" class="ibtn attach" data-act="attach" aria-haspopup="menu" aria-expanded="false" aria-label="Attach files" title="Attach files">${icon("paperclip")}</button>
-        <button type="button" class="pick model" ${s?.compacting || busy ? "disabled" : ""} data-act="model" aria-haspopup="dialog" aria-expanded="false" title="Model">
-          <span class="sr">Model:</span><span class="pick-id" data-k="m:${esc(ref.join("/"))}" data-fx="rise">${markFor(ref)}<span class="names"><span class="lbl">${esc(lbl.name)}</span>${lbl.via ? `<span class="via">${esc(lbl.via)}</span>` : ""}</span></span>${icon("chevron-down", "chev")}
+        <button type="button" class="pick model" ${s?.compacting || busy ? "disabled" : ""} data-act="model" aria-haspopup="dialog" aria-controls="model-options" aria-expanded="false" title="${esc(lbl.via ? lbl.name + " · " + lbl.via : "Model")}">
+          <span class="sr">Model:</span><span class="pick-id" data-k="m:${esc(ref.join("/"))}" data-fx="rise">${markFor(ref)}<span class="lbl">${esc(lbl.name)}</span></span>${chipEffort ? `<span class="eff">${esc(effortName(chipEffort))}</span>` : ""}${chipFast ? bolt() : ""}${icon("chevron-down", "chev")}
         </button>
-        ${m.efforts.length ? `<button type="button" ${busy ? "disabled" : ""} class="pick effort" data-act="effort" aria-haspopup="menu" aria-expanded="false" title="Reasoning effort" aria-label="Reasoning effort: ${esc(effort)}">${levels(effort, m.efforts)}<span class="lbl">${esc(effort)}</span>${icon("chevron-down", "chev")}</button>` : ""}
-        ${m.fast ? `<button type="button" class="pick speed" data-k="speed" data-fx="pop" data-act="fast" aria-label="Fast mode" aria-pressed="${s ? s.fast : state.fast}" title="Fast mode · May increase usage" ${busy ? "disabled" : ""}>${bolt()}<span>Fast</span></button>` : ""}
+        ${approvalControl(s, dkey, busy)}
         <span class="grow"></span>
-        ${s ? `<button type="button" class="ibtn ctx-btn" data-act="context" aria-haspopup="dialog" aria-expanded="false" title="Context">${ring(ctx || 0)}<span class="sr">Context: ${ctx == null ? "usage unknown" : ctx + "% used"}</span></button>` : ""}
+        ${s ? `<button type="button" class="ibtn ctx-btn" data-act="context" aria-haspopup="dialog" aria-expanded="false" title="Context">${ring(ctx || 0)}<span class="sr">Context: ${esc(ctxLabel)}</span></button>` : ""}
         ${busy ? `<button type="button" class="ibtn send stop" data-k="stop" data-fx="pop" data-act="stop" aria-label="Stop" title="Stop">${icon("square")}</button>` : ""}
-        <button type="submit" class="ibtn send" data-k="send" data-fx="pop" aria-label="${busy ? "Queue message":"Send"}" title="${busy ? "Queue message":"Send"}" ${canSend && !sending.has(dkey) && !s?.compacting && !WindlineAttach.busy(dkey) ? "" : "disabled"}>${icon("arrow-up")}</button>
+        <button type="submit" class="ibtn send" data-k="send" data-fx="pop" aria-label="${busy ? "Queue message":"Send"}" title="${busy ? "Queue message":"Send"}" ${canSend && !sending.has(dkey) && !approvalChanges.has(dkey) && !s?.compacting && !WindlineAttach.busy(dkey) ? "" : "disabled"}>${icon("arrow-up")}</button>
       </div>
     </form>
+    </div>
   </div>`;
+}
+
+function approvalControl(s, dkey, busy) {
+  const owner = !s || s.ownerUserId === WindlineAuth.userId;
+  const mode = s && !owner
+    ? (s.approvalMode === "restricted" ? "restricted" : "manual")
+    : s?.approvalMode || state.approvalMode;
+  const choice = approvalMode(mode);
+  const blocked = busy || sending.has(dkey) || (s && (!owner || approvalChanges.has(s.id) || s.interactions?.length));
+  const title = !owner ? `Shared session runs use ${choice.name} approvals` : busy || s?.interactions?.length ? "Approval mode can change when the session is idle" : "Approval behavior";
+  return `<button type="button" class="pick approval-pick" data-act="approval" data-approval="${choice.id}" ${blocked ? "disabled" : ""}
+    aria-haspopup="menu" aria-expanded="false" aria-label="Approval behavior: ${esc(choice.name)}" title="${esc(title)}">
+    ${icon("shield-check")}<span class="approval-label">${esc(choice.name)}</span>${icon("chevron-down", "chev")}
+  </button>`;
+}
+
+async function changeApprovalMode(s, mode) {
+  if (!s) {
+    state.approvalMode = mode;
+    render();
+    return;
+  }
+  if (s.ownerUserId !== WindlineAuth.userId || s.activeRunId || s.compacting || s.interactions?.length || approvalChanges.has(s.id)) return;
+  if (s.approvalMode === mode) return;
+  approvalChanges.add(s.id);
+  render();
+  try {
+    const result = await api("updateSession", { sessionId: s.id, approvalMode: mode });
+    if (result.approvalMode !== mode) throw new Error("Agent did not confirm the approval mode.");
+    s.approvalMode = result.approvalMode;
+  } catch (error) {
+    report(error);
+  } finally {
+    approvalChanges.delete(s.id);
+    render();
+  }
+}
+
+function approvalPicker(t) {
+  const s = session(state.route?.id);
+  const owner = !s || s.ownerUserId === WindlineAuth.userId;
+  if (s && !owner) return;
+  const current = s?.approvalMode || state.approvalMode;
+  const rows = APPROVAL_MODES.map((item) => `<button class="mi approval-option" role="menuitemradio" aria-checked="${item.id === current}" data-mode="${item.id}">
+    <span class="grow">${esc(item.name)}</span>${icon("check", "ck")}
+  </button>`).join("");
+  openMenu(t, rows, { cls: "choice-menu approval-menu", label: "Approval behavior", above: true });
+  onMenu((item, event) => {
+    event.stopPropagation();
+    const mode = item.dataset.mode;
+    if (!mode) return;
+    closeMenu();
+    void changeApprovalMode(s, mode);
+  });
 }
 
 // ---------- after render: wiring ----------
@@ -693,6 +784,7 @@ document.addEventListener("click", (e) => {
     closeMenu(toggleOff);
     if (toggleOff) return;
   }
+  if (!e.target.closest(".project-slot, [data-act=project-menu], .menu, .dialog, .scrim, .menu-scrim")) closeProjects();
   const fileBtn = e.target.closest("[data-open-file]");
   if (fileBtn) { e.preventDefault(); openFile(fileBtn.dataset.openFile); return; }
   if (!t) return;
@@ -707,7 +799,7 @@ document.addEventListener("click", (e) => {
     case "collapse": setNav("rail"); break;
     case "expand": setNav("open"); break;
     case "palette": palette(t); break;
-    case "add-project": projectDialog(t); break;
+    case "add-project": projectMenu(true); break;
     case "more-sessions": {
       const old = (sidebarLimits.get(state.project) || 120);
       sidebarLimits.set(state.project,old+120);
@@ -748,24 +840,12 @@ document.addEventListener("click", (e) => {
     case "drawer": setNav("open"); break;
     case "drawer-close": setNav("rail"); break;
     case "new": state.drawer = false; state.focusInput = true; go("#/new"); break;
-    case "project-menu": projectMenu(t); break;
+    case "project-menu": projectMenu(); break;
     case "row-menu": sessionMenu(t, t.dataset.id); break;
     case "session-menu": sessionMenu(t, t.dataset.id); break;
     case "account": openMenu(t, `<div class="mh">${esc(WindlineAuth.userId)}</div><button class="mi" role="menuitem" data-act="sign-out">${icon("log-out")}<span class="grow">Sign out</span></button>`, { above: true }); break;
     case "model": modelPicker(t); break;
-    case "fast": {
-      const current = session(sid);
-      if (current) {
-        t.disabled = true;
-        chooseModel(current, current.model, current.effort, !current.fast).finally(() => { t.disabled = false; });
-      } else {
-        state.fast = !state.fast;
-        state.modelChosen = true;
-        render();
-      }
-      break;
-    }
-    case "effort": effortMenu(t); break;
+    case "approval": approvalPicker(t); break;
     case "context": contextPop(t); break;
     case "compact": compact(sid); break;
     case "attach": attachMenu(t); break;
@@ -790,6 +870,116 @@ document.addEventListener("click", (e) => {
     case "edit-prompt": editTurn(sid,+t.dataset.turn).catch(report); break;
     case "fork": fork(t.dataset.id, +t.dataset.turn); break;
     case "stop": stop(sid,t); break;
+    case "theme-select": {
+      state.settings.themePack = t.dataset.id;
+      saveSettings();
+      state.keepScroll = true;
+      Motion.crossfade(render);
+      break;
+    }
+    case "theme-export": {
+      const th = window.WindlineThemes?.byId(t.dataset.id);
+      if (!th) break;
+      const json = window.WindlineThemes.exportTheme(th);
+      if (!navigator.clipboard) toast("Clipboard access is unavailable.");
+      else navigator.clipboard.writeText(json).then(() => toast(`Copied ${th.name} JSON`), () => toast("Couldn’t copy theme"));
+      break;
+    }
+    case "theme-delete": {
+      const id = t.dataset.id;
+      const list = (window.WindlineThemes?.custom() || []).filter((x) => x.id !== id);
+      window.WindlineThemes?.saveCustom(list);
+      if (state.settings.themePack === id) { state.settings.themePack = "mono"; saveSettings(); }
+      state.keepScroll = true;
+      render();
+      toast("Custom theme removed");
+      break;
+    }
+    case "theme-fav": {
+      window.WindlineThemes?.toggleFavorite(t.dataset.id);
+      state.keepScroll = true;
+      render();
+      break;
+    }
+    case "theme-edit":
+    case "theme-create": {
+      const existing = act === "theme-edit" ? window.WindlineThemes?.byId(t.dataset.id) : null;
+      const isEditCustom = !!existing?.custom;
+      const initName = isEditCustom ? existing.name : existing ? `${existing.name} Copy` : "";
+      const initScheme = existing?.scheme || "dark";
+      const initBg = existing?.colors?.bg?.startsWith("#") ? existing.colors.bg : "#171717";
+      const initText = existing?.colors?.text?.startsWith("#") ? existing.colors.text : "#ececec";
+      const initAccent = existing?.colors?.accent?.startsWith("#") ? existing.colors.accent : "#7aa2f7";
+      const initEffect = existing?.effect || "";
+      const initCss = existing?.css || "";
+      const d = dialog(`<h2 id="dlg-h">${isEditCustom ? "Edit theme" : existing ? "Duplicate & edit theme" : "New custom theme"}</h2>
+        <form class="workspace-form">
+          <label>Name<input type="text" name="name" required maxlength="40" value="${esc(initName)}" placeholder="My Theme"></label>
+          <div class="theme-color-row">
+            <label>Scheme<select name="scheme"><option value="dark" ${initScheme === "dark" ? "selected" : ""}>Dark</option><option value="light" ${initScheme === "light" ? "selected" : ""}>Light</option></select></label>
+            <label>Effect<select name="effect"><option value="" ${!initEffect ? "selected" : ""}>None</option><option value="fluid" ${initEffect === "fluid" ? "selected" : ""}>Fluid</option></select></label>
+          </div>
+          <div class="theme-color-row">
+            <label>Background<input type="color" name="bg" value="${esc(initBg)}"></label>
+            <label>Text<input type="color" name="text" value="${esc(initText)}"></label>
+            <label>Accent<input type="color" name="accent" value="${esc(initAccent)}"></label>
+          </div>
+          <label>Custom CSS (optional)<textarea name="css" rows="4" placeholder=":root { ... }">${esc(initCss)}</textarea></label>
+          <p class="field-note" role="alert"></p>
+          <div class="acts"><button class="btn" type="button" data-cancel>Cancel</button><button class="btn solid" type="submit">${isEditCustom ? "Save" : "Create"}</button></div>
+        </form>`, t);
+      $("[data-cancel]", d).onclick = closeDialog;
+      $("form", d).onsubmit = (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.currentTarget);
+        const name = String(fd.get("name") || "").trim();
+        const scheme = fd.get("scheme") === "light" ? "light" : "dark";
+        const effect = String(fd.get("effect") || "") || undefined;
+        const colors = window.WindlineThemes.deriveColors({ bg: String(fd.get("bg")), text: String(fd.get("text")), accent: String(fd.get("accent")) }, scheme);
+        const css = String(fd.get("css") || "").trim() || undefined;
+        const id = isEditCustom ? existing.id : window.WindlineThemes.freshId(name);
+        const saved = window.WindlineThemes.validateTheme({ id, name, scheme, colors, css, effect });
+        if (!saved) { $(".field-note", d).textContent = "Check theme name or CSS length."; return; }
+        const list = window.WindlineThemes.custom();
+        const next = isEditCustom ? list.map((x) => (x.id === id ? saved : x)) : [...list, saved];
+        window.WindlineThemes.saveCustom(next);
+        state.settings.themePack = saved.id;
+        saveSettings();
+        closeDialog();
+        state.keepScroll = true;
+        Motion.crossfade(render);
+      };
+      break;
+    }
+    case "theme-import": {
+      const d = dialog(`<h2 id="dlg-h">Import theme JSON</h2>
+        <form class="workspace-form">
+          <label>Theme JSON<textarea name="json" rows="8" required placeholder='{"name":"...","scheme":"dark","colors":{...}}'></textarea></label>
+          <p class="field-note" role="alert"></p>
+          <div class="acts"><button class="btn" type="button" data-cancel>Cancel</button><button class="btn solid" type="submit">Import</button></div>
+        </form>`, t);
+      $("[data-cancel]", d).onclick = closeDialog;
+      $("form", d).onsubmit = (ev) => {
+        ev.preventDefault();
+        const raw = String(new FormData(ev.currentTarget).get("json") || "");
+        const imported = window.WindlineThemes.importTheme(raw);
+        if (!imported) { $(".field-note", d).textContent = "Invalid theme JSON."; return; }
+        window.WindlineThemes.saveCustom([...window.WindlineThemes.custom(), imported]);
+        state.settings.themePack = imported.id;
+        saveSettings();
+        closeDialog();
+        state.keepScroll = true;
+        Motion.crossfade(render);
+      };
+      break;
+    }
+    case "approval-details": {
+      const expand = t.getAttribute("aria-expanded") !== "true";
+      t.setAttribute("aria-expanded", String(expand));
+      const body = t.closest(".approval-request").querySelector(".ask");
+      body.scrollTop = expand ? body.scrollHeight : 0;
+      break;
+    }
     case "ask": answer(sid, t.dataset.answer, t.dataset.interaction); break;
     case "settings-switch": settingsSwitch(t); break;
     case "toast": closeMenu(); toast(t.dataset.msg); break;
@@ -812,7 +1002,7 @@ document.addEventListener("input", (e) => {
   if (e.target.type === "range") { const pct = e.target.parentElement.querySelector(".pct"); if (pct) pct.textContent = e.target.value + "%"; }
 });
 
-document.addEventListener("submit", (e) => { if (e.target.id === "composer") { e.preventDefault(); submit(); } });
+document.addEventListener("submit", (e) => { if (e.target.id === "message-form") { e.preventDefault(); submit(); } });
 
 document.addEventListener("keydown", (e) => {
   if (state.route?.view === "signin") return;
@@ -824,6 +1014,9 @@ document.addEventListener("keydown", (e) => {
     if ($(".palette:not(.is-leaving)")) { closePalette(); return; }
     if (menuEl) { closeMenu(true); return; }
     if ($(".dialog:not(.is-leaving)")) { closeDialog(); return; }
+    const projectBack = $(".project-editor:not([hidden]) .project-head button");
+    if (projectBack) { projectBack.click(); return; }
+    if ($(".project-menu")) { closeProjects(true); return; }
     if (state.drawer) { setNav("rail"); return; }
     if (state.find) { closeFind(); return; }
     if (state.viewer.open && state.route.view === "session" && !e.target.closest("textarea")) { state.viewer.open = false; state.keepScroll = true; state.restoreFocus = ".files-btn"; render(); }
@@ -839,6 +1032,7 @@ mqReduce.addEventListener("change", () => render());
 
 function setNav(v) {
   closeMenu();
+  if (v === "rail") closeProjects();
   if (phone()) {
     state.drawer = v === "open";
     state.restoreFocus = state.drawer ? ".side-full a, .side-full button" : "[data-act=drawer]";
@@ -882,7 +1076,6 @@ function openMenu(trigger, html, opts = {}) {
   if (opts.role === "dialog" && opts.centered && matchMedia("(pointer: coarse)").matches) m.focus({ preventScroll: true });
   else first?.focus();
   m.addEventListener("keydown", (e) => {
-    const items = $$(".mi:not([hidden]):not(:disabled), .mp-h button", m).filter((x) => x.offsetParent);
     if (e.key === "Tab" && opts.centered && opts.role === "dialog") {
       const targets = $$("button:not(:disabled), input:not(:disabled)", m).filter(el => el.offsetParent);
       if (targets.length && (document.activeElement === m || document.activeElement === (e.shiftKey ? targets[0] : targets.at(-1)))) {
@@ -891,15 +1084,20 @@ function openMenu(trigger, html, opts = {}) {
       }
       return;
     }
-    if (e.target.matches("input") && ["Home", "End"].includes(e.key)) return;
-    const i = items.indexOf(document.activeElement);
-    if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
-    else if (e.key === "Home") { e.preventDefault(); items[0]?.focus(); }
-    else if (e.key === "End") { e.preventDefault(); items[items.length - 1]?.focus(); }
-    else if (e.key === "Tab" && !opts.allowTab) { e.preventDefault(); closeMenu(true); }
+    if (e.key === "Tab" && !opts.allowTab) { e.preventDefault(); closeMenu(true); }
+    else moveMenuFocus(e, m);
   });
   return m;
+}
+function moveMenuFocus(e, m) {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+  const items = $$(".mi:not([hidden]):not(:disabled)", m).filter((x) => x.offsetParent);
+  if (e.target.matches("input") && ["Home", "End"].includes(e.key)) return;
+  const i = items.indexOf(document.activeElement);
+  if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
+  else if (e.key === "Home") { e.preventDefault(); items[0]?.focus(); }
+  else if (e.key === "End") { e.preventDefault(); items[items.length - 1]?.focus(); }
 }
 function place(m, trigger, opts) {
   const r = trigger.getBoundingClientRect();
@@ -950,35 +1148,110 @@ function onMenu(handler) {
   });
 }
 
-function projectMenu(t) {
-  const rows = PROJECTS.map(p => `<button class="mi" role="option" aria-selected="${p.id === state.project}" data-p="${esc(p.id)}">
-    ${icon("folder")}<span class="grow">${esc(p.name)}<small title="${esc(p.path)}"><bdi dir="ltr">${esc(p.path)}</bdi></small></span>${icon("check", "ck")}</button>`);
-  const html = `<label class="mp-search">${icon("search")}<input aria-label="Find a project" placeholder="Find a project or folder" autocomplete="off"></label>
-    <div class="project-results" role="listbox" aria-label="Projects">${rows.join("")}</div>
+// Measure the content, animate its frame. The content stays at its natural
+// height so asynchronous folder results can retarget an in-flight transition.
+function watchProjectHeight(slot) {
+  if (slot.projectObserver) return;
+  const content = $(".project-content", slot);
+  let height = content.offsetHeight;
+  let animation;
+  slot.projectObserver = new ResizeObserver(() => {
+    if (!slot.isConnected) return slot.projectObserver.disconnect();
+    const next = content.offsetHeight;
+    if (!next || next === height) return;
+    const from = animation?.playState === "running" ? slot.getBoundingClientRect().height : height;
+    height = next;
+    animation?.cancel();
+    if (reduced()) return;
+    animation = slot.animate([{ height: from + "px" }, { height: next + "px" }], {
+      duration: 250, easing: "cubic-bezier(.22, 1, .36, 1)",
+    });
+  });
+  slot.projectObserver.observe(content);
+}
+
+function closeProjects(refocus = false) {
+  const panel = $(".project-menu");
+  if (!panel) return;
+  panel.remove();
+  $$('[data-act="project-menu"]').forEach(b => b.setAttribute("aria-expanded", "false"));
+  if (refocus && panel.dataset.openedDrawer && phone()) setNav("rail");
+  else if (refocus) $(".project-btn")?.focus({ preventScroll: true });
+}
+
+function projectMenu(add = false) {
+  if ($(".project-menu")) {
+    closeProjects();
+    if (!add) return;
+  }
+  const openedDrawer = phone() && !state.drawer;
+  if (openedDrawer || (!phone() && state.nav !== "open")) setNav("open");
+  const slot = $(".project-slot");
+  if (!slot) return;
+  watchProjectHeight(slot);
+  const searchTerms = PROJECTS.map(p => (p.name + " " + p.path).toLowerCase());
+  const rows = PROJECTS.map(p => `<div class="project-option">
+    <button class="mi" aria-pressed="${p.id === state.project}" data-p="${esc(p.id)}">
+      ${icon("folder")}<span class="grow">${esc(p.name)}</span>${p.id === state.project ? icon("check") : ""}</button>
+    <button class="ibtn sm" data-edit="${esc(p.id)}" aria-label="Edit ${esc(p.name)}" title="Edit project">${icon("pencil")}</button>
+    </div>`);
+  const pop = document.createElement("section");
+  pop.className = "project-menu";
+  if (openedDrawer) pop.dataset.openedDrawer = "true";
+  pop.setAttribute("aria-label", "Switch project");
+  pop.innerHTML = `<div class="project-picker">
+    <div class="project-head"><label class="mp-search">${icon("search")}<input aria-label="Find a project" placeholder="Find a project" autocomplete="off"></label>
+      <button class="ibtn" data-close-projects aria-label="Close projects">${icon("x")}</button></div>
+    <div class="project-results fade">${rows.join("")}</div>
     <div class="mp-empty" role="status" hidden>No matching projects</div>
-    <div class="project-actions">
-      <button class="mi" data-p="__add">${icon("plus")}Add project</button>
-      ${state.project ? `<button class="mi" data-p="__edit">${icon("pencil")}Edit current project</button>` : ""}
-    </div>`;
-  const pop = openMenu(t, html, { cls: "project-menu", role: "dialog", label: "Switch project",
-    centered: true, focus: "input", width: Math.min(420, innerWidth - 28) });
-  const search = $("input", pop);
-  const list = $(".project-results", pop);
+    <div class="project-actions"><button class="mi" data-add-project>${icon("plus")}Add project</button></div>
+    </div><div class="project-editor" hidden></div>`;
+  $("#projects", slot).replaceChildren(pop);
+  $$('[data-act="project-menu"]').forEach(b => b.setAttribute("aria-expanded", "true"));
+  const picker = $(".project-picker", pop);
+  const search = $("input", picker);
+  const list = $(".project-results", picker);
+  fade(list);
+  const editor = $(".project-editor", pop);
+  const coarse = matchMedia("(pointer: coarse)").matches;
+  $("[data-close-projects]", pop).onclick = () => closeProjects(true);
   search.oninput = () => {
     const q = search.value.trim().toLowerCase();
-    for (const row of list.children) row.hidden = !row.textContent.toLowerCase().includes(q);
-    $(".mp-empty", pop).hidden = !!$(".mi:not([hidden])", list);
+    searchTerms.forEach((term, index) => { list.children[index].hidden = !term.includes(q); });
+    queueFade(list);
+    $(".mp-empty", picker).hidden = !!$(".project-option:not([hidden])", list);
   };
   search.onkeydown = event => {
-    if (event.key === "Enter" && !event.isComposing) $(".mi:not([hidden])", list)?.click();
+    if (event.key === "Enter" && !event.isComposing) $(".project-option:not([hidden]) .mi", list)?.click();
   };
-  onMenu((it) => {
-    closeMenu();
-    if (it.dataset.p === "__add") return projectDialog(t);
-    if (it.dataset.p === "__edit") return projectDialog(t, project(state.project));
-    state.restoreFocus=t.classList.contains("proj-link") ? ".proj-link" : ".project-btn";
-    switchProject(it.dataset.p);
+  function edit(trigger, p) {
+    picker.hidden = true;
+    editor.hidden = false;
+    projectForm(editor, p, () => {
+      if (!PROJECTS.length) return closeProjects(true);
+      editor.hidden = true;
+      editor.replaceChildren();
+      picker.hidden = false;
+      Motion.enter(picker, "back");
+      trigger.focus({ preventScroll: true });
+    });
+    Motion.enter(editor, "fwd");
+    $(coarse ? ".project-head button" : "[data-browse-folder]", editor).focus({ preventScroll: true });
+  }
+  picker.addEventListener("keydown", e => moveMenuFocus(e, picker));
+  pop.addEventListener("click", e => {
+    const it = e.target.closest("[data-p], [data-edit], [data-add-project]");
+    if (!it) return;
+    if (it.dataset.p !== undefined) {
+      closeProjects();
+      switchProject(it.dataset.p);
+    } else edit(it, it.dataset.edit ? project(it.dataset.edit) : null);
   });
+  if (add || !PROJECTS.length) edit($("[data-add-project]", picker), null);
+  else {
+    Motion.enter(picker);
+    (coarse ? $("[data-close-projects]", picker) : search).focus({ preventScroll: true });
+  }
 }
 
 function sessionMenu(t, id) {
@@ -989,6 +1262,8 @@ function sessionMenu(t, id) {
   const html = [
     s.archived ? "" : item("pin", s.pinned ? "pin-off" : "pin", s.pinned ? "Unpin" : "Pin"),
     item("rename", "pencil", "Rename"),
+    !s.archived && state.sessions.some(p => canParent(s, p)) ? item("parent", "corner-down-right", s.parentSessionId ? "Change parent" : "Set parent", !allowed) : "",
+    s.parentSessionId ? item("detach", "corner-left-up", "Remove parent", !allowed) : "",
     item("find", "search", "Find in session"),
     s.hasOverride ? item("inherit","settings","Use default model",!allowed) : "",
     item("fork", "git-fork", "Fork", !allowed),
@@ -998,9 +1273,11 @@ function sessionMenu(t, id) {
     allowed ? "" : '<div class="mh">Finish the current request first.</div>',
   ].join("");
   openMenu(t, html, { align: "end", label: "Session actions" });
-  onMenu((it) => {
+  onMenu((it, event) => {
     closeMenu();
     const a = it.dataset.a;
+    if (a === "parent") { event.stopPropagation(); parentMenu(t, s); }
+    if (a === "detach") setSessionParent(s, null);
     if (a === "archive") archiveSession(s);
     if (a === "find") {
       if (state.route.id !== s.id) {
@@ -1016,68 +1293,6 @@ function sessionMenu(t, id) {
     if (a === "fork") fork(s.id);
     if (a === "move") changeSession(s,{projectId:it.dataset.p},`Moved to ${project(it.dataset.p).name}`);
     if (a === "delete") deleteDialog(s, t);
-  });
-}
-
-function effortMenu(t) {
-  const s = state.route.view === "session" ? session(state.route.id) : null;
-  const ref = s ? s.model : state.newModel;
-  const m = model(ref);
-  const cur = s ? s.effort : state.newEffort;
-  const html = `<div class="mh">Reasoning effort</div>${m.efforts.map((e) => `<button class="mi" role="menuitemradio" aria-checked="${e === cur}" data-e="${esc(e)}">${levels(e, m.efforts)}<span class="grow">${esc(e)}</span>${icon("check", "ck")}</button>`).join("")}`;
-  openMenu(t, html, { above: true, label: "Effort" });
-  onMenu((it) => {
-    const fast = s ? s.fast : state.fast;
-    chooseModel(s,ref,it.dataset.e,fast);
-    closeMenu(); state.keepScroll = true; state.restoreFocus = "[data-act=effort]"; render();
-  });
-}
-
-function modelPicker(t) {
-  const s = state.route.view === "session" ? session(state.route.id) : null;
-  const cur = s ? s.model : state.newModel;
-  const available = HARNESSES.filter((h) => h.models.some(isPickerVisibleModel));
-  if (!available.length) { toast("No models available. Check your provider settings."); synchronize(); return; }
-  let hsel = available.some((h) => h.id === cur[0]) ? cur[0] : available[0].id;
-  let q = "";
-  const visible = h => h.models.filter(isPickerVisibleModel)
-    .sort((a, b) => Number(!!b.metadata?.default) - Number(!!a.metadata?.default)
-      || (a.metadata?.pickerOrder ?? 0) - (b.metadata?.pickerOrder ?? 0));
-  const row = (h, m) => `<button class="mi" role="option" aria-selected="${cur[0] === h.id && cur[1] === m.id}" data-h="${esc(h.id)}" data-m="${esc(m.id)}">${markFor([h.id, m.id])}<span class="grow">${esc(m.name)}</span><span class="side-note">${m.runBlockedReason ? "Setup needed" : m.metadata?.default ? "Default" : m.ctx}</span>${icon("check", "ck")}</button>`;
-  const models = () => {
-    if (q) {
-      const hits = available.map((h) => [h, visible(h).filter((m) => m._search.includes(q))]).filter(([, l]) => l.length);
-      return hits.length ? hits.map(([h, l]) => `<div class="mh">${logoSpan(h.logo)}${esc(h.name)}</div>${l.map((m) => row(h, m)).join("")}`).join("") : `<p class="mp-empty">No models match “${esc(q)}”.</p>`;
-    }
-    const h = harness(hsel);
-    return visible(h).map((m) => row(h, m)).join("");
-  };
-  const harnesses = () => available.map((h) => `<button role="tab" aria-selected="${!q && h.id === hsel}" data-pick="h" data-h="${esc(h.id)}">${logoSpan(h.logo)}${esc(h.name)}<span class="cnt">${visible(h).length}</span></button>`).join("");
-  const html = `<label class="mp-search">${icon("search")}<span class="sr">Search models</span><input id="mp-q" placeholder="${available.length === 1 ? "Search " + esc(available[0].name) + " models" : "Search models"}" autocomplete="off"></label>
-    <div class="mp-h fade" ${available.length === 1 ? "hidden" : ""} role="tablist" aria-label="Harnesses" aria-orientation="vertical">${harnesses()}</div>
-    <div class="mp-m fade" role="listbox" aria-label="Models">${models()}</div>`;
-  const m = openMenu(t, html, { cls: "mp", role: "dialog", label: "Choose a model", centered: true, focus: "#mp-q" });
-  const mpH = $(".mp-h", m), mpM = $(".mp-m", m);
-  $('.mi[aria-selected="true"]', mpM)?.scrollIntoView({ block: "nearest" });
-  const redraw = () => {
-    for (const btn of mpH.children) btn.setAttribute("aria-selected", String(!q && btn.dataset.h === hsel));
-    mpM.innerHTML = models();
-    mpM.scrollTop = 0;
-    fade(mpM);
-    flushFades();
-  };
-  $("#mp-q", m).addEventListener("input", (e) => { q = e.target.value.trim().toLowerCase(); redraw(); });
-  $("#mp-q", m).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $(".mp-m .mi", m)?.click(); } if (e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); $(".mp-m .mi", m)?.focus(); } });
-  m.addEventListener("click", (e) => {
-    const hb = e.target.closest("[data-pick=h]");
-    if (hb) { const was = hsel; hsel = hb.dataset.h; q = ""; $("#mp-q", m).value = ""; redraw(); if (was !== hsel) { mpM.scrollTop = 0; Motion.enter(mpM); } $(`[data-pick=h][data-h="${hsel}"]`, m)?.focus(); return; }
-    const it = e.target.closest(".mi[data-m]");
-    if (!it) return;
-    const ref = [it.dataset.h, it.dataset.m];
-    const mm = model(ref);
-    const prev = s ? s.effort : state.newEffort;
-    chooseModel(s,ref,mm.efforts.includes(prev) ? prev : preferredEffort(mm),!!mm.fast && (s ? s.fast : state.fast));
-    closeMenu(); state.keepScroll = true; state.restoreFocus = "[data-act=model]"; render();
   });
 }
 
@@ -1128,11 +1343,11 @@ function palette(trigger, opts = {}) {
     { label: "New session", hint: project(state.project).name, icon: "square-pen", run: () => { state.drawer = false; state.focusInput = true; go("#/new"); } },
     ...(r.id ? [{label: "Find in session", icon: "search", run: () => palette(trigger, {history:true, scope:"current"})}] : []),
     { label: "Session history", icon: "history", run: () => palette(trigger, {history: true}) },
-    { label: "Add project", icon: "plus", run: () => projectDialog(trigger) },
+    { label: "Add project", icon: "plus", run: () => projectMenu(true) },
     { label: "Settings", icon: "settings", run: () => go("#/settings") },
     ...(phone() ? [] : [{ label: state.nav === "open" ? "Collapse sidebar" : "Expand sidebar", icon: "panel-left", kbd: (isMac ? "⌘" : "Ctrl ") + "B", run: () => setNav(state.nav === "open" ? "rail" : "open") }]),
     ...(r.view === "session" && (FILES[r.id] || []).length ? [{ label: "Show files", icon: "files", run: () => { state.viewer.open = true; state.viewer.active = "__files"; render(); } }] : []),
-    ...PROJECTS.filter((p) => p.id !== state.project).map((p) => ({ label: `Switch to ${p.name}`, hint: p.path, icon: "folder", run: () => switchProject(p.id) })),
+    ...PROJECTS.filter((p) => p.id !== state.project).map((p) => ({ label: `Switch to ${p.name}`, icon: "folder", run: () => switchProject(p.id) })),
     { label: theme() === "dark" ? "Use light theme" : "Use dark theme", icon: theme() === "dark" ? "sun" : "moon", run: () => { state.settings.theme = theme() === "dark" ? "Light" : "Dark"; saveSettings(); Motion.crossfade(render); } },
   ];
   historyPalette(actions, opts);
@@ -1149,6 +1364,7 @@ let dialogTrigger = null;
 function dialog(html, trigger) {
   closeDialog();
   dialogTrigger = trigger;
+  if (trigger?.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", "true");
   const scrim = document.createElement("div");
   scrim.className = "scrim"; scrim.dataset.dialogScrim = "";
   const d = document.createElement("div");
@@ -1158,8 +1374,8 @@ function dialog(html, trigger) {
   scrim.addEventListener("click", closeDialog);
   d.addEventListener("keydown", (e) => {
     if (e.key !== "Tab") return;
-    const f = $$("button, input, textarea, select", d).filter(el => !el.disabled && el.offsetParent);
-    if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+    const f = $$("button, input, textarea, select", d).filter(el => !el.disabled && !el.closest("[inert]") && el.offsetParent);
+    if (e.shiftKey && (document.activeElement === f[0] || !f.includes(document.activeElement))) { e.preventDefault(); f[f.length - 1].focus(); }
     else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
   });
   const initial = $("[data-initial-focus]", d) || $("input, textarea", d) || $(".btn:not(.solid)", d);
@@ -1168,6 +1384,7 @@ function dialog(html, trigger) {
 }
 function closeDialog() {
   Motion.leave($(".dialog:not(.is-leaving)")); Motion.leave($("[data-dialog-scrim]:not(.is-leaving)"));
+  if (dialogTrigger?.hasAttribute("aria-expanded")) dialogTrigger.setAttribute("aria-expanded", "false");
   if (dialogTrigger && document.contains(dialogTrigger)) dialogTrigger.focus();
   dialogTrigger = null;
 }
@@ -1351,6 +1568,7 @@ WindlineAttach.init({
 window.wl = { state, render, renderSideOnly, scheduleStreamTurn, go, openFile, setNav, toast, greeting };
 
 // The first frame lands in place: nothing transitions in from the stylesheet's defaults.
+applyTheme();
 boot().catch(error=>{
   app.innerHTML = '<div class="landing"><div class="empty"><h2>Couldn’t open Windline</h2><p></p><button class="btn">Try again</button></div></div>';
   if (WindlineAuth.signedIn) $(".empty",app).insertAdjacentHTML("beforeend",'<button class="btn quiet" data-act="sign-out">Sign out</button>');

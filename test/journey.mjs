@@ -22,12 +22,224 @@ page.on("response", (r) => {
   if (r.status() >= 400 && !r.url().endsWith("auth/session")) console.error(r.status(), r.url().split("?")[0]);
 });
 const click = (selector) => page.locator(selector).first().click();
+const setEffort = (index) => page.locator(".mp-slider input").evaluate((input, i) => {
+  input.value = String(i);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}, index);
+const effortIs = (name) => page.waitForSelector(`.mp-slider input[aria-valuetext="${name}"]`);
 const shot = async (name) => {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(520);
   await page.screenshot({ path: join(output, name + ".png") });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), page.viewportSize().width);
 };
+async function checkMobileToolbar() {
+  const tools = page.locator("#message-form .tools");
+  assert.ok(await tools.locator(".approval-pick > .icon:first-child").isVisible());
+  assert.equal(await tools.locator(".approval-label:visible, .approval-pick .chev:visible").count(), 0);
+  assert.ok(await tools.evaluate(row => {
+    const buttons = [...row.querySelectorAll("button")];
+    const [attach, model, approval] = buttons;
+    return attach.dataset.act === "attach" && model.dataset.act === "model" && approval.dataset.act === "approval"
+      && model.offsetLeft >= attach.offsetLeft + attach.offsetWidth
+      && buttons.every(b => b.offsetTop + b.offsetHeight / 2 === attach.offsetTop + attach.offsetHeight / 2)
+      && row.scrollWidth <= row.clientWidth;
+  }));
+}
+async function checkPrompt() {
+  const { width, rightGap, available } = await page.locator(".prompt").first().evaluate(el => {
+    const bubble = el.getBoundingClientRect();
+    const turn = el.closest(".turn").getBoundingClientRect();
+    return { width: bubble.width, rightGap: turn.right - bubble.right, available: turn.width };
+  });
+  assert.ok(Math.abs(rightGap) < 1 && width <= available * 0.8 + 1);
+  if (available > 600) assert.ok(width < available / 2);
+}
+async function checkApprovalRequest() {
+  const demo = await browser.newPage({ storageState: await page.context().storageState() });
+  demo.setDefaultTimeout(5500);
+  demo.on("pageerror", error => errors.push(error.message));
+  const command = "/bin/bash -lc 'pwd; ls -la; find . -maxdepth 2 -type f | sort | head -80'";
+  const cwd = "/workspace/windline";
+  const prompt = [
+    "Codex requests approval for command execution.", "Action kind: command",
+    "Command: " + command, "Working directory: " + cwd,
+    'Proposed execution policy amendment: ["pwd"]',
+    "Approval applies to this request only, and any additional permission grant is limited to this turn.",
+  ].join("\n");
+  const requests = [
+    { prompt, metadata: { nativeTool: "command", actionKind: "command", command, cwd, proposedExecpolicyAmendment: ["pwd"] } },
+    { prompt: prompt.replace("Proposed", 'Codex reason: Check <img src=x>\nAdditional permissions: network\nProposed'),
+      metadata: { nativeTool: "command", command, cwd, actionKind: "command" } },
+    { prompt: "Check this request\n" + "long input\n".repeat(60), metadata: { nativeTool: "command", command, cwd } },
+  ];
+  const answers = [];
+  try {
+    await demo.route("**/api/history", async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const request = requests[answers.length];
+      data.state.interactions = request ? [{
+        ...request, caller: "plugin:windline-codex", sessionId: data.state.session.id,
+        interactionId: "ask-" + answers.length, kind: "approval", expiresAt: new Date(Date.now() + 60000).toISOString(),
+      }] : [];
+      await route.fulfill({ response, json: data });
+    });
+    await demo.route("**/api/respondToInteraction", async route => {
+      const { interactionId, approved } = route.request().postDataJSON();
+      answers.push([interactionId, approved]);
+      await route.fulfill({ json: { accepted: true } });
+    });
+    await demo.goto(page.url());
+    const card = demo.locator(".approval-request:not(.fx-leaving)");
+    await card.getByText("Run command?").waitFor();
+    assert.equal(await card.locator("code").textContent(), command);
+    assert.equal(await card.locator(".approval-cwd").textContent(), cwd);
+    await demo.waitForTimeout(400);
+    await demo.screenshot({ path: join(output, "approval-command.png") });
+    await card.getByRole("button", { name: "Details" }).click();
+    await card.getByText(/Proposed execution policy/).waitFor();
+    await card.getByRole("button", { name: "Details" }).click();
+    await demo.setViewportSize({ width: 360, height: 720 });
+    await demo.emulateMedia({ colorScheme: "dark" });
+    await demo.waitForTimeout(400);
+    await demo.screenshot({ path: join(output, "approval-command-mobile.png") });
+    await card.getByText("Deny").click();
+    await card.getByText(/Additional permissions: network/).waitFor();
+    assert.equal(await card.locator("img").count(), 0);
+    await card.getByText("Allow once").click();
+    await card.getByText(/Check this request/).waitFor();
+    assert.equal(await card.locator("code").count(), 0);
+    assert.ok(await card.locator(".ask").evaluate(el => el.scrollHeight > el.clientHeight));
+    assert.ok(await card.locator(".ask-actions").evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+    await card.getByText("Deny").click();
+    await card.waitFor({ state: "detached" });
+    assert.deepEqual(answers, [["ask-0", false], ["ask-1", true], ["ask-2", false]]);
+  } finally {
+    await demo.close();
+  }
+}
+async function checkManualFolder() {
+  const demo = await browser.newPage({ storageState: await page.context().storageState() });
+  demo.setDefaultTimeout(5500);
+  try {
+    await demo.route("**/api/workspace", async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), canBrowseProjects: false } });
+    });
+    let browsed = false;
+    demo.on("request", req => { if (req.url().endsWith("/api/listProjectDirectories")) browsed = true; });
+    await demo.goto(site.url + "/#/new");
+    await demo.locator(".project-btn").click();
+    await demo.locator("[data-add-project]").click();
+    await demo.locator("[data-browse-folder]").click();
+    const input = demo.getByRole("textbox", { name: "Folder path" });
+    await input.fill("relative");
+    await input.press("Enter");
+    await demo.getByText("Enter an absolute folder path.").waitFor();
+    await input.fill(site.home + "/workspace/src");
+    await input.press("Enter");
+    assert.equal(await demo.locator("[name=project]").inputValue(), "src");
+    assert.equal(await demo.locator("[data-browse-folder]").innerText(), "src");
+    assert.equal(browsed, false);
+  } finally {
+    await demo.close();
+  }
+}
+
+async function checkModelCatalog() {
+  // Supply a larger catalog without connecting the test install to real providers.
+  const demo = await browser.newPage({ storageState: await page.context().storageState() });
+  demo.setDefaultTimeout(5500);
+  demo.on("pageerror", error => errors.push(error.message));
+  try {
+    await demo.route("**/api/workspace", async route => {
+      const response = await route.fetch();
+      const workspace = await response.json();
+      const models = ["Atlas", "Atlas Mini", "Atlas Pro", "Atlas Nano", "Nova", "Nova Lite", "Nova Max", "Nova Pro", "Nova 2"].map((label, i) => ({
+        provider: i < 4 ? "codex" : "claudecode", id: "model-" + i, label, contextWindow: 128000,
+        efforts: i === 1 ? [] : ["low", "medium", "high", "xhigh"], supportsFast: i === 0,
+      }));
+      await route.fulfill({ response, json: { ...workspace, models } });
+    });
+    await demo.goto(site.url + "/#/new");
+    const open = demo.locator("[data-act=model]");
+    const picker = demo.locator(".menu.mp:not(.is-leaving)");
+    const row = key => picker.locator(`.mp-all .mp-row[data-key='${JSON.stringify(key)}'] .mi`);
+    await open.click();
+    await picker.waitFor();
+    // A small menu on the chip; the composer and its draft stay in place.
+    const menu = await picker.boundingBox();
+    const chip = await open.boundingBox();
+    assert.ok(menu.width <= 296 && menu.y + menu.height <= chip.y);
+    assert.ok(await demo.locator("#message-form").isVisible());
+    assert.equal(await picker.locator(".mp-model").innerText(), "Atlas");
+    assert.equal(await picker.locator(".mp-all").isVisible(), false);
+    assert.doesNotMatch(await picker.innerText(), /Codex|Claude Code/);
+    await demo.waitForTimeout(360);
+    await demo.screenshot({ path: join(output, "model-catalog.png") });
+    // Typing searches every model, in the same menu.
+    await demo.keyboard.type("nova");
+    const query = picker.locator("#mp-q");
+    await query.waitFor();
+    assert.equal(await query.inputValue(), "nova");
+    assert.equal(await picker.locator(".mp-all .mi:visible").count(), 5);
+    assert.ok((await picker.boundingBox()).height > menu.height);
+    await query.fill("");
+    await row(["claudecode", "model-6"]).locator("xpath=..").locator(".mp-star").click();
+    await demo.waitForTimeout(360);
+    await demo.screenshot({ path: join(output, "model-catalog-all.png") });
+    await query.fill("mini atlas");
+    assert.equal(await picker.locator(".mp-all .mi:visible").count(), 1);
+    await picker.locator(".mp-all .mi:visible").click();
+    await picker.locator(".mp-main").waitFor();
+    assert.equal(await picker.locator(".mp-slider").count(), 0);
+    assert.equal(await picker.locator(".mp-model").innerText(), "Atlas Mini");
+    await demo.waitForFunction(() => document.querySelector("[data-act=model] .lbl").textContent === "Atlas Mini");
+    // The current model's name opens the list.
+    await picker.locator(".mp-model").click();
+    await query.waitFor();
+    await row(["codex", "model-0"]).focus();
+    await demo.keyboard.press("Enter");
+    await picker.waitFor({ state: "detached" });
+    assert.equal(await demo.locator("[data-act=model] .eff").innerText(), "High");
+    await demo.setViewportSize({ width: 320, height: 640 });
+    await demo.emulateMedia({ colorScheme: "dark" });
+    await open.click();
+    await picker.locator(".mp-slider").waitFor();
+    await demo.waitForTimeout(360);
+    await demo.screenshot({ path: join(output, "model-catalog-mobile.png") });
+    const fits = () => picker.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && el.scrollWidth <= el.clientWidth;
+    });
+    assert.ok(await fits());
+    await picker.locator(".mp-model").click();
+    await query.waitFor();
+    assert.ok(await fits());
+    // Favourites lead the list.
+    assert.equal(await picker.locator(".mp-all .mp-row").first().getAttribute("data-key"), JSON.stringify(["claudecode", "model-6"]));
+    await demo.keyboard.press("Escape");
+    await picker.locator(".mp-main").waitFor();
+    await demo.keyboard.press("Escape");
+    await picker.waitFor({ state: "detached" });
+    // A model with nothing to tune opens straight to the list.
+    await open.click();
+    await picker.locator(".mp-model").click();
+    await row(["codex", "model-1"]).click();
+    await picker.locator(".mp-main").waitFor();
+    await demo.keyboard.press("Escape");
+    await picker.waitFor({ state: "detached" });
+    await open.click();
+    await query.waitFor();
+    await demo.keyboard.press("Escape");
+    await demo.keyboard.press("Escape");
+    await picker.waitFor({ state: "detached" });
+  } finally {
+    await demo.close();
+  }
+}
 async function inspectLayout() {
   await page.waitForSelector("#composer");
   await page.evaluate(() => document.fonts.ready);
@@ -40,21 +252,36 @@ async function inspectLayout() {
   );
 }
 try {
-  await page.goto(site.url);
+  await page.goto(site.url + "/?_wl_auth=legacy#/new");
   await page.locator("[autocomplete=username]").fill(site.username);
+  assert.equal(new URL(page.url()).search, "");
+  const navigations = [];
+  page.on("request", request => {
+    if (request.isNavigationRequest()) navigations.push(new URL(request.url()).search);
+  });
+  const sessionCookie = async () => (await page.context().cookies(site.url)).find(c => c.name === "wl_session");
   await page.locator("[autocomplete=current-password]").fill(site.password);
   await click(".auth-submit");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.locator("[data-act=add-project]").waitFor();
+  assert.equal(new URL(page.url()).hash, "#/new");
+  assert.equal(new URL(page.url()).search, "");
+  assert.equal((await sessionCookie())?.httpOnly, true);
+  assert.equal(await page.evaluate(() => document.cookie.includes("wl_session=")), false);
   await click("[data-act=add-project]");
+  assert.equal(await page.locator(".project-browser").isVisible(), false);
+  await page.getByRole("button", { name: "Choose folder" }).click();
+  assert.equal(await page.locator(".project-form").isVisible(), false);
   await click('[aria-label="Open src"]');
   await page.waitForSelector('[data-folder-up]:enabled');
-  assert.equal(await page.locator("[name=project]").inputValue(), "src");
+  assert.equal(await page.locator(".project-browser-head strong").innerText(), "src");
+  assert.equal(await page.locator("[name=project]").inputValue(), "");
   await click("[data-folder-up]");
   await page.waitForSelector('[aria-label="Open src"]');
   await shot("folder-browser");
-  await click("[data-browse-folder]");
-  assert.equal(await page.locator("[name=folder]").inputValue(), site.home + "/workspace");
+  await click("[data-use-folder]");
+  assert.equal(await page.locator("[data-browse-folder]").innerText(), "workspace");
   assert.equal(await page.locator("[name=project]").inputValue(), "workspace");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.motion), "reduce");
   await page.locator("[name=project]").fill("Windline");
@@ -67,10 +294,32 @@ try {
   await page.locator("#input").blur();
   await click(".proj-link");
   await shot("switch-project");
+  assert.equal(await page.locator(".project-btn").isVisible(), false);
+  assert.doesNotMatch(await page.locator(".project-slot").innerText(), /workspace/);
   await page.locator(".project-menu input").fill("absent");
   await page.waitForSelector(".project-menu .mp-empty");
   await page.locator(".project-menu input").fill("/workspace");
   await page.waitForSelector(".project-results .mi");
+  const picker = await page.waitForSelector(".project-menu");
+  await click('[data-add-project]');
+  await page.locator("[name=project]").fill("My draft project");
+  await click("[data-browse-folder]");
+  await click('[aria-label="Open src"]');
+  await page.waitForSelector('[data-folder-up]:enabled');
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("[data-browse-folder]").innerText(), "Choose folder");
+  assert.equal(await page.locator("[name=project]").inputValue(), "My draft project");
+  assert.ok(await picker.evaluate(el => el.isConnected && el.contains(document.querySelector(".workspace-form"))));
+  assert.equal(await page.locator('[role="dialog"]').count(), 0);
+  assert.ok(await picker.evaluate(el => !!el.closest(".side-full")));
+  await shot("project-expanded");
+  assert.ok(await picker.evaluate(el => {
+    const form = el.querySelector(".workspace-form").getBoundingClientRect();
+    return form.left >= el.getBoundingClientRect().left && form.right <= el.getBoundingClientRect().right;
+  }));
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".project-menu .mp-search input").inputValue(), "/workspace");
+  assert.ok(await page.locator('[data-add-project]').evaluate(el => el === document.activeElement));
   await page.keyboard.press("Escape");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   for (const [width, height, colorScheme] of [
@@ -97,22 +346,63 @@ try {
       assert.deepEqual(layout, geometry);
     }
     await shot("new-" + width);
+    if (width === 390) await checkMobileToolbar();
+    else assert.ok(await page.locator(".approval-label").isVisible());
   }
+  await click("[data-act=attach]");
+  assert.equal(await page.getByRole("menu", { name: "Attach" }).innerText(), "Images\nFiles");
+  await page.keyboard.press("Escape");
+  await click("[data-act=approval]");
+  const approvalMenu = page.getByRole("menu", { name: "Approval behavior" });
+  assert.equal(await approvalMenu.innerText(), "Manual\nAuto\nBypass\nRestricted");
+  assert.equal(await page.locator(".approval-option").count(), 4);
+  await page.locator('.approval-option[data-mode="bypass"]').click();
+  assert.equal(await page.getByRole("dialog", { name: "Confirm Bypass mode" }).count(), 0);
+  assert.equal(await page.locator("[data-act=approval]").getAttribute("aria-label"), "Approval behavior: Bypass");
+  await click("[data-act=approval]");
+  await approvalMenu.getByRole("menuitemradio", { name: "Auto" }).click();
+  assert.equal(await page.locator("[data-act=approval]").getAttribute("aria-label"), "Approval behavior: Auto");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await click("[data-act=approval]");
+  await shot("approval-desktop");
+  await page.keyboard.press("Escape");
+  await checkManualFolder();
+  await checkModelCatalog();
+  await click(".proj-link");
+  await page.keyboard.press("ArrowDown");
+  assert.ok(await page.locator(".project-results .mi").first().evaluate(el => el === document.activeElement));
+  await click('[data-add-project]');
+  await shot("project-expanded-desktop");
+  await click('.project-editor [data-cancel]');
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await click("[data-act=approval]");
+  await shot("approval-mobile");
+  await page.keyboard.press("Escape");
   await click("[data-act=model]");
   await shot("model-picker");
-  const box = await page.locator(".mp").boundingBox();
-  assert.ok(Math.abs(box.y + box.height / 2 - page.viewportSize().height / 2) <= 1);
-  assert.equal(await page.locator('.mp .mi[data-m="auto-review"]').count(), 0);
-  assert.equal(await page.locator('.mp .mi[data-m="reserve"]').count(), 0);
-  await click(".mp-m .mi");
+  assert.equal(await page.locator(".menu-scrim").count(), 0);
+  assert.ok(await page.locator(".menu.mp").isVisible());
+  assert.ok(await page.locator("#message-form").isVisible());
+  assert.equal(await page.locator(`.mp-row[data-key*='"auto-review"']`).count(), 0);
+  assert.equal(await page.locator(`.mp-row[data-key*='"reserve"']`).count(), 0);
+  assert.equal(await page.locator("[data-act=effort], [data-act=fast]").count(), 0);
+  assert.doesNotMatch(await page.locator(".mp").innerText(), /reasoning/i);
+  await setEffort(3);
+  await effortIs("Extra high");
+  assert.equal(await page.locator(".mp-effort").innerText(), "Extra high");
   const fastMode = page.getByRole("button", { name: "Fast mode" });
   assert.equal(await fastMode.getAttribute("aria-pressed"), "true");
   await fastMode.click();
   assert.equal(await fastMode.getAttribute("aria-pressed"), "false");
   await fastMode.click();
   assert.equal(await fastMode.getAttribute("aria-pressed"), "true");
-  await click("[data-act=effort]");
-  await page.getByRole("menuitemradio", { name: "Medium" }).click();
+  await page.locator(".mp-slider input").focus();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await effortIs("Medium");
+  await page.keyboard.press("Escape");
   await page.locator("#input").fill("How should I inspect this TypeScript project?");
   await page.evaluate(() => {
     const files = new DataTransfer();
@@ -126,12 +416,68 @@ try {
       .dispatchEvent(new ClipboardEvent("paste", { clipboardData: files, bubbles: true }));
   });
   await page.waitForSelector(".att-open");
+  const draft = await page.locator("#input").inputValue();
+  await click("[data-act=model]");
+  await page.keyboard.press("Escape");
+  await page.locator(".menu.mp").waitFor({ state: "detached" });
+  assert.equal(await page.locator("#input").inputValue(), draft);
+  assert.equal(await page.locator(".att-open").count(), 2);
   await click(".send");
   await page.waitForSelector(".prose");
   assert.equal(createdSessions.at(-1)?.model.fast, true);
+  assert.equal(createdSessions.at(-1)?.model.effort, "medium");
+  assert.equal(createdSessions.at(-1)?.approvalMode, "auto");
+  const createdHash = await page.evaluate(() => location.hash);
+  const projectHeading = await page.locator(".bar h1 > .crumb").elementHandle();
+  const projectSeparator = await page.locator(".bar h1 > .crumb-sep").elementHandle();
+  await page.evaluate(() => { location.hash = "#/new"; });
+  await page.waitForSelector("#composer");
+  assert.equal(await page.locator("[data-act=approval]").getAttribute("aria-label"), "Approval behavior: Manual");
+  await page.evaluate((hash) => { location.hash = hash; }, createdHash);
+  await page.locator("#scroll").waitFor();
+  assert.equal(await page.locator(".empty .wind-mark").count(), 0);
+  assert.ok(await projectHeading.evaluate(el => el.isConnected));
+  assert.ok(await projectSeparator.evaluate(el => el.isConnected));
+  await page.waitForSelector(".reply-meta");
   await page.reload();
   await page.waitForSelector(".reply-meta");
+  await page.waitForSelector('[data-act=approval][data-approval="auto"]:enabled');
+  await click("[data-act=model]");
+  await setEffort(2);
+  await effortIs("High");
+  await shot("session-model-picker");
+  const atLatest = () => page.locator("#scroll").evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop < 2);
+  assert.ok(await atLatest());
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("#composer").getAnimations().length);
+  assert.ok(await atLatest());
+  assert.ok(await page.locator("[data-act=model]").evaluate(el => el === document.activeElement));
+  await page.reload();
+  await click("[data-act=model]");
+  await effortIs("High");
+  await page.keyboard.press("Escape");
+  await click("[data-act=approval]");
+  await page.getByRole("menuitemradio", { name: /^Restricted/ }).click();
+  await page.waitForSelector('[data-act=approval][data-approval="restricted"]:enabled');
+  await page.reload();
+  await page.waitForSelector('[data-act=approval][data-approval="restricted"]:enabled');
+  await page.waitForSelector(".reply-meta");
   await shot("mobile-dark");
+  await checkPrompt();
+  await page.setViewportSize({ width: 320, height: 700 });
+  await shot("approval-narrow");
+  await checkMobileToolbar();
+  const transcript = page.locator("#scroll");
+  await transcript.evaluate(el => { el.scrollTop = 12; });
+  const readingAt = await transcript.evaluate(el => el.scrollTop);
+  await click("[data-act=model]");
+  await page.waitForFunction(() => !document.querySelector("#composer").getAnimations().length);
+  assert.equal(await transcript.evaluate(el => el.scrollTop), readingAt);
+  await click(".bar h1");
+  await page.waitForFunction(() => !document.querySelector("#composer").getAnimations().length);
+  assert.equal(await transcript.evaluate(el => el.scrollTop), readingAt);
+  await page.locator("#message-form").waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
   await click("[data-act=att-peek]:last-child");
   await page.waitForSelector(".peek-text:not(.is-loading)");
   await page.keyboard.press("ArrowRight");
@@ -154,6 +500,14 @@ try {
     touch.on("pageerror", (e) => errors.push(e.message));
     touch.setDefaultTimeout(5500);
     await touch.goto(page.url());
+    await touch.locator("[data-act=model]").tap();
+    await touch.locator(".menu.mp").waitFor();
+    const resizes = await touch.locator("#composer").evaluate(el =>
+      el.getAnimations().some(animation => animation.effect.getKeyframes().some(frame => "height" in frame)),
+    );
+    assert.equal(resizes, false);
+    await touch.locator("[data-act=model]").tap();
+    await touch.locator(".menu.mp").waitFor({ state: "detached" });
     await touch.locator("[data-act=att-peek]").last().tap();
     await touch.waitForSelector(".peek-text:not(.is-loading)");
     assert.equal(await touch.evaluate(() => document.documentElement.dataset.motion), "reduce");
@@ -176,8 +530,11 @@ try {
     await swipe(160, 445, 0, 180);
     await touch.waitForSelector(".peek", { state: "detached" });
     await touch.goto(site.url + "/#/new");
+    // This is a same-document route change. Let the landing transition finish after the swipe.
+    await touch.locator(".landing").evaluate(el => Promise.allSettled(el.getAnimations({ subtree: true })
+      .filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)));
     await touch.locator(".proj-link").tap();
-    await touch.locator('[data-p="__edit"]').tap();
+    await touch.locator('[data-edit]').tap();
     await touch.locator('[name="defaultModel"]').tap();
     const choices = touch.locator(".choice-menu");
     await choices.waitFor();
@@ -186,6 +543,9 @@ try {
     await choices.getByRole("option", { name: /Project Inspector/ }).tap();
     assert.equal(await touch.locator('[name="defaultModel"]').inputValue(), "0");
     await touch.locator("[data-cancel]").tap();
+    await touch.waitForSelector('.project-menu [data-edit]');
+    await touch.locator("[data-close-projects]").tap();
+    await touch.waitForSelector(".drawer-scrim", { state: "hidden" });
     await touch.waitForSelector(".dialog, .choice-menu", { state: "detached" });
     await touch.goto(site.url + "/#/settings");
     await touch.locator(".page.set-nav").waitFor();
@@ -201,6 +561,26 @@ try {
     await touch.screenshot({ path: join(output, "mobile-choices.png") });
     await touch.keyboard.press("Escape");
     await touch.waitForSelector(".choice-menu", { state: "detached" });
+    const mobileEffort = touch.locator('[data-setting-id="defaultModel"] select:has(option[value="xhigh"])');
+    await mobileEffort.tap();
+    await touch.locator(".choice-menu").getByRole("option", { name: "high", exact: true }).tap();
+    const mobileBar = touch.locator(".settings-save-bar");
+    await mobileBar.waitFor();
+    assert.equal(await mobileBar.getByRole("status").innerText(), "1 unsaved change");
+    const barBounds = await mobileBar.boundingBox();
+    assert.ok(barBounds.y + barBounds.height <= 844 && barBounds.y > 740);
+    const scroll = touch.locator(".settings-scroll");
+    await scroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await touch.waitForTimeout(250);
+    assert.deepEqual(await mobileBar.boundingBox(), barBounds);
+    const lastField = await touch.locator('[data-setting-id="compactionThreshold"]').boundingBox();
+    assert.ok(lastField.y + lastField.height <= barBounds.y);
+    await touch.screenshot({ path: join(output, "mobile-unsaved.png") });
+    const beforeDiscard = await scroll.evaluate(el => el.scrollTop);
+    await mobileBar.getByRole("button", { name: "Discard" }).tap();
+    await mobileBar.waitFor({ state: "detached" });
+    assert.equal(await scroll.evaluate(el => el.scrollTop), beforeDiscard);
+    assert.equal(await mobileEffort.inputValue(), "medium");
   } finally {
     await phone.close();
   }
@@ -208,6 +588,36 @@ try {
   await page.mouse.move(0, 0);
   await page.locator("#input").focus();
   await shot("desktop-light");
+  const visibleSession = page.locator(".session-viewport .srow").first();
+  const projectSlot = await page.locator(".project-slot").elementHandle();
+  await click(".project-btn");
+  await shot("projects-with-sessions");
+  assert.ok(await visibleSession.isVisible());
+  assert.ok(await projectSlot.evaluate(el => el.contains(document.querySelector(".project-menu"))));
+  await click("[data-add-project]");
+  await shot("add-with-sessions");
+  assert.ok(await visibleSession.isVisible());
+  const folders = "**/api/listProjectDirectories";
+  await page.route(folders, async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.dirs = Array.from({ length: 45 }, (_, i) => ({ name: "Folder " + i, path: data.path + "/" + i }));
+    await route.fulfill({ response, json: data });
+  });
+  await click("[data-browse-folder]");
+  await page.locator(".project-browser-dir").last().waitFor();
+  await shot("folders-full-sidebar");
+  assert.ok(await visibleSession.isHidden());
+  assert.ok(await page.locator(".project-browser-list").evaluate(el => el.scrollHeight > el.clientHeight));
+  assert.ok(await page.locator("[data-use-folder]").evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+  await page.unroute(folders);
+  await page.keyboard.press("Escape");
+  await visibleSession.waitFor();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.locator(".project-btn").waitFor();
+  await checkApprovalRequest();
+  await checkPrompt();
   await click('[data-open-file="src/index.ts"]');
   await page.locator(".v-body").getByText("formatGreeting", { exact: false }).first().waitFor();
   await shot("viewer");
@@ -215,10 +625,16 @@ try {
   await click("[data-act=context]");
   await page
     .locator(".ctx-txt")
-    .getByText(/of 32K tokens/)
+    .getByText(/of 28K tokens/)
     .waitFor();
+  await shot("context-usage");
+  const usageRow = await page.locator(".ctx-row").boundingBox();
+  const compactButton = await page.locator(".ctx-pop [data-act=compact]").boundingBox();
+  assert.ok(compactButton.y >= usageRow.y + usageRow.height + 12);
   await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".reply-usage").count(), 0);
   await click("[data-act=trace]");
+  assert.doesNotMatch(await page.locator(".steps").innerText(), /Token usage/);
   await click("[data-act=step]");
   await click("[data-act=collapse]");
   await page.emulateMedia({ colorScheme: "dark" });
@@ -234,31 +650,58 @@ try {
   await shot("search");
   await page.keyboard.press("Escape");
   await click('a[href="#/settings"]');
+  const usageToggle = page.locator("#local-setting-showTokenUsage");
+  await usageToggle.waitFor({ state: "attached" });
+  assert.equal(await usageToggle.isChecked(), false);
+  await page.locator('label[for="local-setting-showTokenUsage"]').click();
+  assert.equal(await usageToggle.isChecked(), true);
+  await shot("chat-settings");
   await click('.set-nav a[href*="provider-"]');
   await page.waitForSelector('[data-settings-input="queueMode"]');
   await shot("settings");
+  assert.doesNotMatch(await page.locator(".page").innerText(), /Settings lifetime|Applies now|Save to apply/);
+  const formLayout = () => page.locator(".settings-input").evaluateAll(rows => rows.map(row => [row.offsetTop, row.offsetHeight]));
+  const cleanLayout = await formLayout();
+  assert.equal(await page.locator(".settings-panel").count(), 2);
   await page.locator('[data-settings-input="queueMode"]').click();
   await page.locator(".choice-menu").getByRole("option", { name: "Interrupt", exact: true }).click();
   await page.waitForTimeout(300);
+  assert.equal(await page.locator(".settings-save-bar").count(), 0);
+  assert.deepEqual(await formLayout(), cleanLayout);
   const effort = page
     .locator('[data-setting-id="defaultModel"] select')
     .filter({ has: page.locator('option[value="xhigh"]') });
   await effort.press("Enter");
   await page.locator(".choice-menu").getByRole("option", { name: "high", exact: true }).click();
+  await page.waitForSelector(".settings-save-bar");
+  await shot("unsaved");
+  assert.equal(await page.locator('[data-settings-clear],[data-settings-field-clear]').count(), 0);
+  assert.deepEqual(await formLayout(), cleanLayout);
   await click('[data-settings-op="save"]');
   await page.waitForSelector('[data-settings-op="save"]', { state: "hidden" });
+  assert.deepEqual(await formLayout(), cleanLayout);
+  assert.equal(await effort.inputValue(), "high");
   await page.goBack();
   await page.goBack();
   await page.waitForSelector("#input");
   assert.equal(await page.locator("#input").inputValue(), "My draft");
+  const usageLine = page.locator(".reply-meta + .reply-usage");
+  await usageLine.waitFor();
+  assert.doesNotMatch(await usageLine.innerText(), /\btokens\b/i);
+  assert.match(await usageLine.innerText(), /[0-9] in/);
+  assert.match(await usageLine.innerText(), /[0-9] out/);
+  await shot("reply-usage");
+  await page.setViewportSize({ width: 320, height: 700 });
   await page.locator("#input").fill("Please check again");
   await click(".send");
   await page.waitForSelector(".stop");
+  await checkMobileToolbar();
   await page.locator("#input").fill("Follow up");
   await click(".send:not(.stop)");
   await click("[data-act=cancel-queue]");
   await click("[data-act=stop]");
   await page.waitForSelector(".stop", { state: "hidden" });
+  await page.setViewportSize({ width: 1280, height: 800 });
   await click("[data-act=session-menu]");
   await click("[data-a=rename]");
   await page.locator("#rn").fill("Inspect service");
@@ -275,10 +718,37 @@ try {
   await page.waitForSelector(".origin");
   await click(".origin");
   await page.locator("h1").filter({ hasText: "Inspect service" }).waitFor();
+  const parentRow = page.locator(".srow").filter({ has: page.getByText("Inspect service", { exact: true }) });
+  const childRow = page.locator(".srow").filter({ hasText: "(fork)" });
+  await childRow.locator("a").dragTo(parentRow.locator("a"));
+  await page.locator(".kids .srow").filter({ hasText: "(fork)" }).waitFor();
+  await shot("nested");
+  await page.reload();
+  await page.locator(".kids .srow").filter({ hasText: "(fork)" }).waitFor();
+  // The top-level drop zone only appears once the drag has started.
+  const childBox = await childRow.locator("a").boundingBox();
+  await page.mouse.move(childBox.x + 45, childBox.y + 14);
+  await page.mouse.down();
+  await page.mouse.move(childBox.x + 60, childBox.y + 14, { steps: 4 });
+  await page.locator(".detach-session").waitFor();
+  const dropBox = await page.locator(".detach-session").boundingBox();
+  await page.mouse.move(dropBox.x + 40, dropBox.y + 14, { steps: 12 });
+  await page.mouse.up();
+  await page.locator(".list > .srow").filter({ hasText: "(fork)" }).waitFor();
+  await page.getByRole("button", { name: "Actions for Inspect service (fork)" }).click();
+  await page.getByRole("menuitem", { name: "Set parent" }).click();
+  await page.getByRole("menuitem", { name: "Inspect service" }).click();
+  await page.locator(".kids .srow").filter({ hasText: "(fork)" }).waitFor();
+  await page.getByRole("button", { name: "Actions for Inspect service (fork)" }).click();
+  await page.getByRole("menuitem", { name: "Remove parent" }).click();
+  await page.locator(".list > .srow").filter({ hasText: "(fork)" }).waitFor();
   await click("[data-act=account]");
   await click("[data-act=sign-out]");
   await page.waitForSelector("#signin-form");
   await shot("signin");
+  assert.equal(await sessionCookie(), undefined);
+  assert.equal(new URL(page.url()).search, "");
+  assert.ok(navigations.length >= 2 && navigations.every(search => !search));
   assert.deepEqual(errors, []);
   console.log("Browser checks passed");
 } catch (e) {

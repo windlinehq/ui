@@ -274,15 +274,6 @@ const Motion = (() => {
     el._glide = el.animate([{ transform: `translate3d(${dx}px, ${dy}px, 0)` }, { transform: "none" }], { duration: T().move, easing: T().ease, composite: "add" });
   }
 
-  // Compositor-only FLIP slide for pane resizes (sidebar collapse / viewer toggle) — avoids per-frame grid relayout.
-  function slidePane(el, fromLeft) {
-    if (!el || fromLeft == null || !el.isConnected || reduced()) return;
-    el._paneSlide?.cancel();
-    const dx = fromLeft - el.getBoundingClientRect().left;
-    if (Math.abs(dx) < 1) return;
-    el._paneSlide = el.animate([{ transform: `translate3d(${dx}px, 0, 0)` }, { transform: "none" }], { duration: T().move, easing: T().ease });
-  }
-
   function snapshot(rootEl) {
     const lists = rootEl.querySelectorAll("[data-flip]");
     if (!lists.length) return [];
@@ -352,23 +343,6 @@ const Motion = (() => {
   }
   function pop(el) { if (el) play(el, "fx-pop"); }
 
-  // A copy of `el` fades out where it stood, for content that leaves while its layout changes.
-  function ghost(el) {
-    if (!el || !el.isConnected) return;
-    const r = el.getBoundingClientRect();
-    if (!r.width) return;
-    const g = el.cloneNode(true);
-    g.removeAttribute("id");
-    g.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
-    Object.assign(g.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", margin: "0", pointerEvents: "none", zIndex: "5" });
-    g.setAttribute("aria-hidden", "true");
-    g.inert = true;
-    document.body.append(g);
-    const to = reduced() ? { opacity: 0 } : { opacity: 0, transform: "translate3d(0, -8px, 0) scale(.985)" };
-    const a = g.animate([{ opacity: 1 }, to], { duration: T().out + 40, easing: T().easeIn, fill: "forwards" });
-    a.onfinish = () => g.remove();
-  }
-
   // Plays the `.is-leaving` exit from style.css, then removes the node. It stops taking input at once.
   function leave(el, then) {
     if (!el || el.classList.contains("is-leaving")) return;
@@ -421,5 +395,5 @@ const Motion = (() => {
     document.startViewTransition(fn);
   }
 
-  return { patch, patchRegion, enter, pop, glide, slidePane, ghost, leave, collapse, indicator, crossfade, reduced };
+  return { patch, patchRegion, enter, pop, glide, leave, collapse, indicator, crossfade, reduced };
 })();

@@ -1,0 +1,139 @@
+/* The model chip names the model, then its effort and Fast in quieter type. */
+.pick.model { gap: 6px; }
+.pick.model .eff { color: var(--faint); font-weight: 450; white-space: nowrap; }
+.pick.model > .bolt { width: 12px; height: 12px; margin-left: -2px; color: var(--mp-accent); }
+@media (max-width: 440px) {
+  .tools .pick.model .eff { display: none; }
+}
+
+/* The menu itself: effort and Fast, the models you use, then every model. */
+.menu.mp {
+  width: min(296px, calc(100vw - 16px)); padding: 0; display: flex; flex-direction: column; overflow: hidden;
+}
+:root { --mp-accent: #276ac9; --mp-fill: #2b7ef3; }
+:root[data-theme="dark"] { --mp-accent: #96baff; --mp-fill: #3d86f5; }
+.mp:focus { outline: none; }
+.mp :focus-visible:not(input) { outline-offset: -2px; }
+.mp-page { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.mp-main { overflow-y: auto; overscroll-behavior: contain; }
+.mp .ibtn { width: 32px; height: 32px; color: var(--faint); }
+.mp .ibtn:hover { color: var(--text); }
+.mp .ibtn .icon { width: 15px; height: 15px; }
+.mp .mp-note { color: var(--faint); font-size: 11.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Header: Fast on the left, the effort over the current model in the middle, reset on the right. */
+.mp-main { padding: 6px; }
+.mp-main:has(.mp-slider) { padding-bottom: 12px; }
+.mp-tune-h { display: grid; grid-template-columns: 32px minmax(0, 1fr) 32px; align-items: center; }
+.mp-head { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 2px 0; }
+.mp-effort { font-size: 13.5px; font-weight: 600; line-height: 1.35; color: var(--mp-label, var(--mp-accent)); }
+.mp .mp-model {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 22px; padding: 0 4px 0 6px;
+  border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 12px; font-weight: 450;
+}
+.mp .mp-model:enabled:hover { color: var(--text); background: var(--hover); }
+.mp .mp-model:disabled { padding-right: 6px; cursor: default; }
+.mp-model .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-model .mk:not(.logo-pair) { width: 13px; height: 13px; }
+.mp-model .mk.logo-pair { font-size: 13px; }
+.mp-model > .icon { width: 12px; height: 12px; color: var(--faint); }
+.mp-head:not(:has(.mp-effort)) .mp-model { font-size: 13px; font-weight: 550; color: var(--text); }
+.mp .mp-fast[aria-pressed=true] { color: var(--mp-label, var(--mp-accent)); background: color-mix(in srgb, var(--mp-label, var(--mp-accent)) 13%, transparent); }
+.mp-fast .bolt { width: 15px; height: 15px; }
+:root:not([data-motion="reduce"]) .mp-fast[aria-pressed=true] .bolt { animation: fast-on .33s var(--ease-out); }
+@keyframes fast-on { 40% { transform: scale(1.24) rotate(12deg); } }
+
+/* A notched track. The native range stays on top for dragging and keys; the knob only shows where it is. */
+.mp-slider {
+  --knob: 24px; position: relative; height: calc(var(--knob) + 4px); margin: 8px 6px 0;
+  border-radius: 999px; background: var(--pane);
+}
+/* The fill spans the track and is clipped at the knob's far edge, so a gradient stays put as it grows. */
+.mp-slider::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--mp-fill);
+  clip-path: inset(0 calc((100% - 4px - var(--knob)) * (1 - var(--at) / var(--steps))) 0 0 round 999px);
+  transition: clip-path var(--dur-move) var(--ease-out);
+}
+.mp-slider.unset::before { opacity: 0; }
+
+/* Each lab's colour, client-side only. Anything unlisted keeps the blue. --mp-on is the notch colour over the fill. */
+.mp-main[data-brand] { --mp-on: rgb(255 255 255 / .6); }
+.mp-main[data-brand="claude"] { --mp-fill: #d97757; --mp-label: #d97757; }
+/* Gemini runs round the G: red, yellow, green, blue, as bands with short blends between them. */
+.mp-main[data-brand="gemini"] {
+  --mp-fill: linear-gradient(90deg, #ff4b3e 0 14%, #ffc21a 30% 40%, #2fb85a 56% 66%, #4a8dff 82% 100%);
+  --mp-label: #4285f4;
+}
+/* Darker brand colours are lifted for the bar; labels keep the brand value so they read on white. */
+.mp-main[data-brand="deepseek"] { --mp-fill: #6b86ff; --mp-label: #4d6bfe; }
+.mp-main[data-brand="qwen"] { --mp-fill: #7d79ff; --mp-label: #615ced; }
+.mp-main[data-brand="minimax"] { --mp-fill: #e2474b; --mp-label: #b4393c; }
+.mp-main[data-brand="meta"] { --mp-fill: #3b8eff; --mp-label: #1877f2; }
+.mp-main[data-brand="mistral"] { --mp-fill: #fa520f; --mp-label: #fa520f; }
+.mp-main:is([data-brand="grok"], [data-brand="moonshot"], [data-brand="zai"]) { --mp-fill: #111; --mp-label: var(--text); }
+.mp-main[data-brand="devin"] { --mp-fill: #a2a2a2; --mp-label: var(--muted); }
+.mp-main[data-brand="inkling"] { --mp-fill: #c8c8c8; --mp-label: var(--muted); --mp-on: rgb(0 0 0 / .3); }
+/* Black would vanish on a dark track, so those labs turn white there. */
+:root[data-theme="dark"] .mp-main:is([data-brand="grok"], [data-brand="moonshot"], [data-brand="zai"]) { --mp-fill: #f2f2f2; --mp-on: rgb(0 0 0 / .3); }
+:root[data-theme="dark"] .mp-main[data-brand="inkling"] { --mp-fill: #a8a8a8; }
+:root[data-theme="dark"] .mp-main:is([data-brand="grok"], [data-brand="moonshot"], [data-brand="zai"]) .mp-knob {
+  box-shadow: 0 1px 4px rgb(0 0 0 / .4), 0 0 0 1px rgb(0 0 0 / .45);
+}
+/* Brand colours are tuned for white; lift them so the label reads on the dark menu. */
+:root[data-theme="dark"] .mp-main:is([data-brand="claude"], [data-brand="gemini"], [data-brand="deepseek"], [data-brand="qwen"],
+  [data-brand="minimax"], [data-brand="meta"], [data-brand="mistral"]) .mp-effort { color: color-mix(in srgb, var(--mp-label) 72%, #fff); }
+.mp-dots, .mp-slider input { position: absolute; inset: 2px; }
+.mp-dots { display: flex; align-items: center; justify-content: space-between; padding: 0 calc(var(--knob) / 2 - 2px); pointer-events: none; }
+.mp-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--line-strong); transition: background-color var(--dur-move); }
+.mp-dots i.on { background: var(--mp-on, rgb(255 255 255 / .6)); }
+.mp-knob {
+  position: absolute; top: 2px; left: calc(2px + (100% - 4px - var(--knob)) * var(--at) / var(--steps));
+  width: var(--knob); height: var(--knob); border-radius: 50%; pointer-events: none;
+  background: var(--raised); box-shadow: 0 1px 4px rgb(0 0 0 / .18), 0 0 0 .5px rgb(0 0 0 / .08);
+  transition: left var(--dur-move) var(--ease-out);
+}
+:root[data-theme="dark"] .mp-knob { background: #e8e8e8; }
+.mp-slider.unset .mp-knob { opacity: 0; }
+.mp-slider input {
+  width: calc(100% - 4px); height: var(--knob); margin: 0; appearance: none; -webkit-appearance: none;
+  background: transparent; cursor: pointer; border-radius: 999px;
+}
+.mp-slider input::-webkit-slider-runnable-track { height: var(--knob); background: transparent; }
+.mp-slider input::-webkit-slider-thumb { -webkit-appearance: none; width: var(--knob); height: var(--knob); border-radius: 50%; background: transparent; }
+.mp-slider input::-moz-range-track { height: var(--knob); background: transparent; }
+.mp-slider input::-moz-range-thumb { width: var(--knob); height: var(--knob); border: 0; border-radius: 50%; background: transparent; }
+.mp-slider input:focus { outline: none; }
+.mp-slider:has(input:focus-visible) .mp-knob { outline: 2px solid var(--mp-accent); outline-offset: 1px; }
+
+/* Model rows. */
+.mp-m { padding: 4px; }
+.mp-row { display: flex; align-items: center; border-radius: var(--r-control); }
+.mp-row:hover { background: var(--hover); }
+.mp .mp-row .mi { flex: 1; min-width: 0; min-height: 34px; gap: 9px; padding: 0 8px 0 9px; }
+.mp .mp-row .mi:hover { background: transparent; }
+.mp-row .mi .grow { font-weight: 500; }
+.mp-row .mi[aria-pressed=true] .ck { visibility: visible; }
+.mp-row .ck { width: 14px; height: 14px; }
+/* When some rows carry a harness + model pair, a lone mark sits centred in a pair-wide slot so names line up. */
+.mp-m:has(.logo-pair) .mp-row .mk:not(.logo-pair) { width: 24.75px; height: 15px; justify-content: center; }
+.mp-m:has(.logo-pair) .mp-row .mk:not(.logo-pair) > .logo { width: 15px; height: 15px; }
+.mp .mp-row .mp-star { width: 28px; height: 28px; margin-right: 2px; }
+.mp .mp-star[aria-pressed=true] .icon { fill: currentColor; color: #dc951d; }
+@media (hover: hover) and (pointer: fine) {
+  .mp-row:not(:hover, :focus-within) .mp-star[aria-pressed=false] { opacity: 0; }
+}
+/* Every model: search on top, the list scrolls under it. */
+.mp-top { display: flex; align-items: center; gap: 2px; padding: 4px; border-bottom: 1px solid var(--line); flex: none; }
+.mp .mp-top .mp-search { flex: 1; height: 32px; min-width: 0; padding: 0 6px 0 4px; border: 0; gap: 8px; }
+.mp .mp-top .mp-search .icon { width: 14px; height: 14px; }
+.mp-m { flex: 1; min-height: 0; max-height: 340px; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 4px; scrollbar-width: thin; }
+.mp-m .mp-empty { padding: 18px 12px; }
+
+@media (pointer: coarse) {
+  .mp .ibtn { width: 38px; height: 38px; }
+  .mp-tune-h { grid-template-columns: 38px minmax(0, 1fr) 38px; }
+  .mp .mp-row .mi { min-height: 42px; }
+  .mp .mp-row .mp-star { width: 38px; height: 38px; }
+  .mp-slider { --knob: 30px; }
+  .mp .mp-model { min-height: 30px; }
+}

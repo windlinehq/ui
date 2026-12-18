@@ -12,14 +12,41 @@ const histories = new Map(),
   requests = new Map();
 const emptyModel = ["", ""];
 const titleCase = (value) => (value ? value[0].toUpperCase() + value.slice(1) : "");
-const logos = {
-  claudecode: "claude",
-  "claude-code": "claude",
-  codex: "openai",
-  devin: "devin",
-  opencode: "opencode",
+const providerBrands = {
+  claudecode: { name: "Claude Code", logo: "claude" },
+  "claude-code": { name: "Claude Code", logo: "claude" },
+  codex: { name: "Codex", logo: "openai" },
+  devin: { name: "Devin", logo: "devin" },
+  opencode: { name: "OpenCode", logo: "opencode" },
 };
 const providerName = (name) => name.replace(/^windline-/, "");
+// The lab behind a model, from valet-ui's rules. First hit wins: open-weight labs come first so
+// distills like "DeepSeek R1 Distill Llama" or "Qwen3 Coder" keep their own mark.
+const LOGO_RULES = [
+  [/\bswe\b|devin|cognition/i, "devin"],
+  [/\bcomposer\b|\bcursor\b/i, "cursor"],
+  [/deepseek/i, "deepseek"],
+  [/hunyuan|tencent|\bhy\d/i, "hunyuan"],
+  [/minimax/i, "minimax"],
+  [/mimo|xiaomi/i, "xiaomi"],
+  [/nemotron|nvidia/i, "nvidia"],
+  [/\bbeam\b|reflection/i, "reflection"],
+  [/\bflint\b|recursive/i, "flint"],
+  [/qwen|qwq|tongyi|alibaba|dashscope/i, "qwen"],
+  [/kimi|moonshot/i, "moonshot"],
+  [/glm|zhipu|\bz[.-]?ai\b/i, "zai"],
+  [/mistral|mixtral|codestral|devstral|magistral|ministral|pixtral|voxtral/i, "mistral"],
+  [/claude|anthropic|\b(opus|sonnet|haiku)\b/i, "claude"],
+  [/gpt|openai|codex|davinci|(^|[^a-z0-9])o[1-9](-|\b)/i, "openai"],
+  [/grok|\bx-?ai\b/i, "grok"],
+  [/gemini|gemma|google|vertex/i, "gemini"],
+  [/llama|\bmuse\b|\bmeta\b/i, "meta"],
+  [/big pickle/i, "opencode"],
+];
+const matchLogo = (text) => LOGO_RULES.find(([pattern]) => pattern.test(text))?.[1];
+/** A model's own mark from its id and label, falling back to the harness key when the model is opaque. */
+const logoFor = (info, provider) =>
+  (info.logo && Object.hasOwn(LOGOS, info.logo) ? info.logo : "") || matchLogo(`${info.id} ${info.label}`) || matchLogo(provider) || "";
 const refOf = (ref) => (ref ? [ref.provider, ref.model] : emptyModel);
 function isPickerVisibleModel(info) {
   if (info?.metadata?.hidden === true) return false;
@@ -35,7 +62,8 @@ function catalog(models) {
     const id = info.provider;
     if (!HARNESS_MAP.has(id)) {
       const name = providerName(id);
-      const item = { id, name: titleCase(name), logo: Object.hasOwn(logos, name) ? logos[name] : "", models: [] };
+      const brand = Object.hasOwn(providerBrands, name) ? providerBrands[name] : { name: titleCase(name), logo: "" };
+      const item = { id, ...brand, models: [] };
       HARNESS_MAP.set(id, item);
       HARNESSES.push(item);
       MODEL_MAP.set(id, new Map());
@@ -44,10 +72,11 @@ function catalog(models) {
     const m = {
       ...info,
       name: info.label,
+      logo: logoFor(info, providerName(id)),
       fast: info.supportsFast,
       efforts: (info.efforts || []).map(titleCase),
       ctx: info.contextWindow ? tokens(info.contextWindow) : "",
-      _search: [info.id, info.label, h.name].join(" ").toLowerCase(),
+      _search: [info.id, info.label, id, h.name].join(" ").toLowerCase(),
     };
     h.models.push(m);
     MODEL_MAP.get(id).set(m.id, m);
@@ -85,6 +114,8 @@ function updateSession(raw) {
     parent: raw.forkedFrom && { id: raw.forkedFrom.sessionId, messageId: raw.forkedFrom.upToMessageId },
     pinned: raw.metadata?.uiPinned === true,
     archived: raw.status === "archived",
+    ownerUserId: raw.ownerUserId,
+    approvalMode: raw.approvalMode || "manual",
     hasOverride: !!raw.model,
     model: refOf(ref),
     effort: titleCase(ref?.effort),
@@ -162,7 +193,7 @@ function forget(id) {
 
 function setUsage(s, usage) {
   s.usage = usage;
-  const capacity = model(s.model)?.contextWindow;
+  const capacity = wsContextSize(s);
   state.context[s.id] =
     usage?.contextTokens != null && capacity ? Math.round((usage.contextTokens / capacity) * 100) : null;
 }

@@ -12,11 +12,10 @@
 
   const css = `
 /* Sidebar: a parent carries a chevron in its leading slot; children sit indented under it. */
-.list:has(.kid-tog) .srow > a, .srow:has(.kid-mark) > a { padding-left: 28px; }
 .kid-node { contain: layout style; }
 .kid-tog {
   position: absolute; z-index: 1; left: 4px; top: 50%; width: 22px; height: 22px; margin-top: -11px;
-  display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--faint);
+  display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-small); background: none; color: var(--faint);
   transition: color var(--dur-micro) ease, background-color var(--dur-micro) ease;
 }
 .kid-tog:hover { color: var(--text); background: var(--selected); }
@@ -24,10 +23,6 @@
 .kid-tog[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .kids { margin-left: 18px; overflow: hidden; }
 .kids .kids .kids .kids { margin-left: 0; }
-.kids .srow:not(.has-kids) > a::before {
-  content: ""; position: absolute; left: 13px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%; background: var(--line-strong);
-}
-.kids .srow[aria-current="page"] > a::before { background: var(--muted); }
 .srow .kid-mark { position: absolute; left: 9px; top: 50%; width: 13px; height: 13px; margin-top: -6.5px; color: var(--faint); }
 @media (hover: none) { .kid-tog { width: 28px; height: 28px; margin-top: -14px; left: 1px; } }
 /* Parent conversation: a card listing the children a turn started. */
@@ -56,7 +51,7 @@
 .step-line a.lbl:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
 .step-line a.lbl b { font-weight: 500; color: var(--text); }
 /* Child conversation: the header path links back up; phones get a back button instead. */
-.bar .kid-crumb { display: inline-block; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; color: var(--faint); text-decoration: none; border-radius: 4px; transition: color var(--dur-micro) ease; }
+.bar .kid-crumb { display: inline-block; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; color: var(--faint); text-decoration: none; border-radius: 6px; transition: color var(--dur-micro) ease; }
 .bar .kid-crumb:hover { color: var(--text); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
 .bar .kid-crumb:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .bar .kid-missing { font-style: italic; }
@@ -270,3 +265,84 @@ document.addEventListener("keydown", (e) => {
     if (c && kidGoUp(c.id)) { e.preventDefault(); go("#/s/" + c.parentSessionId); }
   }
 });
+
+// Change only the session hierarchy. A fork's source message stays intact.
+function canParent(child, parent) {
+  return parent && !parent.archived && parent.project === child.project &&
+    parent.id !== child.id && parent.id !== child.parentSessionId && !kidDescends(parent, child.id);
+}
+
+function setSessionParent(child, parent) {
+  if (!canChange(child) || (parent ? !canParent(child, parent) : !child.parentSessionId)) return;
+  if (parent) kidOpen[parent.id] = true;
+  changeSession(child, { parentSessionId: parent?.id ?? null });
+}
+
+function parentMenu(trigger, child) {
+  const rows = state.sessions.filter(s => canParent(child, s))
+    .map(s => `<button class="mi" role="menuitem" data-parent="${esc(s.id)}">${icon("corner-down-right")}<span class="grow">${esc(s.title)}</span></button>`);
+  const pop = openMenu(trigger, `<label class="mp-search">${icon("search")}<input placeholder="Find a parent" aria-label="Find a parent"></label>
+    ${rows.join("")}<div class="mp-empty" hidden>No matching sessions</div>`,
+    { label: "Set parent", width: 280, maxHeight: 340, focus: "input" });
+  const search = $("input", pop);
+  search.oninput = () => {
+    const q = search.value.trim().toLowerCase();
+    for (const row of $$(".mi", pop)) row.hidden = !row.textContent.toLowerCase().includes(q);
+    $(".mp-empty", pop).hidden = !!$(".mi:not([hidden])", pop);
+  };
+  search.onkeydown = e => {
+    if (e.key === "Enter" && !e.isComposing) $(".mi:not([hidden])", pop)?.click();
+  };
+  onMenu(row => {
+    const parent = session(row.dataset.parent);
+    closeMenu(true);
+    if (parent) setSessionParent(child, parent);
+  });
+}
+
+// Accept only a drag that started on a session in this tab, never an external URL.
+let sessionDrag, dropTarget;
+function clearSessionDrag() {
+  sessionDrag = null;
+  dropTarget?.removeAttribute("data-drop");
+  dropTarget = null;
+  app.removeAttribute("data-detaching");
+}
+document.addEventListener("dragstart", e => {
+  const row = e.target.closest(".list .srow");
+  if (!row) return;
+  const child = session(row.dataset.session);
+  if (!canChange(child)) return e.preventDefault();
+  sessionDrag = child;
+  e.dataTransfer.clearData();
+  e.dataTransfer.setData("application/x-windline-session", child.id);
+  e.dataTransfer.effectAllowed = "move";
+  if (child.parentSessionId) app.setAttribute("data-detaching", "");
+});
+document.addEventListener("dragover", e => {
+  if (!sessionDrag) return;
+  let target = e.target.closest(".list .srow, .detach-session");
+  if (target?.dataset.session && !canParent(sessionDrag, session(target.dataset.session))) target = null;
+  if (target !== dropTarget) {
+    dropTarget?.removeAttribute("data-drop");
+    dropTarget = target;
+    target?.setAttribute("data-drop", "");
+  }
+  if (!target) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "move";
+});
+document.addEventListener("drop", e => {
+  if (!sessionDrag) return;
+  e.preventDefault();
+  const child = sessionDrag;
+  const target = dropTarget;
+  clearSessionDrag();
+  if (!target?.contains(e.target)) return;
+  if (target.matches(".detach-session")) setSessionParent(child, null);
+  else {
+    const parent = session(target.dataset.session);
+    if (parent) setSessionParent(child, parent);
+  }
+});
+document.addEventListener("dragend", clearSessionDrag);

@@ -50,6 +50,12 @@ const WindlineAuth = (() => {
 
   async function init() {
     if (initPromise) return initPromise;
+    // Older clients added a random reload marker to otherwise shareable links.
+    const url = new URL(location.href);
+    if (url.searchParams.has("_wl_auth")) {
+      url.searchParams.delete("_wl_auth");
+      history.replaceState(history.state, "", url);
+    }
     initPromise = (async () => {
       auth.signedIn = false;
       auth.userId = "";
@@ -296,10 +302,9 @@ const WindlineAuth = (() => {
   }
 
   function reloadTo(hash) {
-    const url = new URL(location.href);
-    url.hash = hash.startsWith("#/") ? hash : "#/new";
-    url.searchParams.set("_wl_auth", crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
-    location.assign(url.pathname + url.search + url.hash);
+    // Reboot with the server-issued HttpOnly cookie, even for a hash-only change.
+    history.replaceState(null, "", hash.startsWith("#/") ? hash : "#/new");
+    location.reload();
   }
 
   async function submit() {

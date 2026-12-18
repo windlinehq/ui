@@ -45,189 +45,182 @@ function wsNormalizePath(path) {
   return trimmed.replace(/[\\/]+$/, "");
 }
 
-function wsPathCrumbs(path, home) {
-  const normalized = (value) => {
-    const result = value.replaceAll("\\", "/");
-    return result === "/" || /^[a-z]:\/$/i.test(result) ? result : result.replace(/\/+$/, "");
-  };
-  const full = normalized(path);
-  const homePath = normalized(home);
-  const win = /^[a-z]:\//i.test(full);
-  const equal = (a, b) => win ? a.toLowerCase() === b.toLowerCase() : a === b;
-  const homePrefix = homePath.endsWith("/") ? homePath : homePath + "/";
-  const underHome = equal(full, homePath) || (win ? full.toLowerCase().startsWith(homePrefix.toLowerCase()) : full.startsWith(homePrefix));
-  const root = win ? full.slice(0, 3) : "/";
-  const base = underHome ? homePath : root;
-  const out = [{ name: base.split("/").filter(Boolean).at(-1) || root, path: base }];
-  let at = base;
-  for (const part of full.slice(base === "/" ? 1 : base.length).split("/").filter(Boolean)) {
-    at = at.replace(/\/$/, "") + "/" + part;
-    out.push({ name: part, path: at });
-  }
-  return out;
-}
-
 function switchProject(id) {
   state.project = id;
   state.drawer = false;
   go("#/new");
 }
 
-function projectDialog(trigger, p) {
+function projectForm(d, p, cancel) {
   const projects = wsProjects();
-  const currentPath = wsProjectPath(p);
   const models = HARNESSES.flatMap(h=>h.models.filter(isPickerVisibleModel));
   const current = p?.defaultModel;
   const currentIndex = current ? models.findIndex((m) => m.provider === current.provider && m.id === current.model) : -1;
   const options = models.map((m,i)=>`<option value="${i}" ${i === currentIndex ? "selected" : ""}>${esc(m.name)} · ${esc(harness(m.provider).name)}</option>`).join("");
-  const d = dialog(`<form class="workspace-form" autocomplete="off">
-    <h2 id="dlg-h">${p ? "Edit project" : "Add project"}</h2>
-    <label class="project-folder-field" for="project-path">Workspace folder</label>
-    <div class="project-path-row">
-      <input id="project-path" name="folder" maxlength="4096" spellcheck="false" placeholder="/path/to/project" value="${esc(currentPath)}">
-      <button type="button" class="btn project-browse" data-browse-folder aria-expanded="false" ${state.canBrowseProjects ? "data-initial-focus" : "hidden"}>Browse</button>
-    </div>
-    <section class="project-browser" data-project-browser hidden aria-label="Browse server folders">
+  d.innerHTML = `<div class="project-head"><button class="ibtn" aria-label="Back to projects">${icon("arrow-left")}</button><span></span></div>
+    <form class="workspace-form project-form" autocomplete="off">
+      <button type="button" class="btn project-browse" data-browse-folder>${icon("folder")}<span></span>${icon("chevron-right")}</button>
+      <label>Project name<input name="project" maxlength="64" placeholder="Name this project" value="${esc(p?.name || "")}"></label>
+      ${options ? `<label>Default model<select name="defaultModel"><option value="" ${currentIndex < 0 ? "selected" : ""}>${p ? "Keep current default" : "Use Agent default"}</option>${options}</select></label>` : ""}
+      <p class="field-note" role="alert"></p>
+      <div class="acts">${p ? `<button type="button" class="btn quiet danger" data-remove>Remove</button>` : ""}
+        <button type="button" class="btn" data-cancel>Cancel</button><button class="btn solid">${p ? "Save changes" : "Add project"}</button></div>
+    </form>
+    <section class="workspace-form project-browser" data-project-browser hidden aria-label="Browse server folders">
       <select data-folder-root aria-label="Workspace root" hidden></select>
-      <div class="project-browser-head"><div class="project-browser-crumbs" role="group" aria-label="Folder path"></div><button type="button" class="project-browser-up" data-folder-up aria-label="Parent folder" title="Parent folder">${icon("arrow-left")}</button></div>
-
-      <div class="project-browser-list" data-folder-list role="group" aria-label="Folders"></div>
+      <div class="project-browser-head">
+        <button type="button" class="ibtn" data-folder-up aria-label="Parent folder" title="Parent folder">${icon("arrow-up")}</button>
+        <strong></strong>
+        <button type="button" class="ibtn" data-enter-path aria-label="Enter folder path" title="Enter folder path">${icon("pencil")}</button>
+      </div>
+      <input name="folder" aria-label="Folder path" autocomplete="off" maxlength="4096" spellcheck="false" placeholder="/path/to/project" hidden>
+      <div class="project-browser-list fade" data-folder-list role="group" aria-label="Folders"></div>
       <p class="project-browser-note" data-folder-note role="status" aria-live="polite"></p>
-      <button type="button" class="btn project-use-folder" data-use-folder disabled>Use this folder</button>
-    </section>
-    <label>Project name<input name="project" maxlength="64" placeholder="Name this project" value="${esc(p?.name || "")}"></label>
-    ${options ? `<label>Default model<select name="defaultModel"><option value="" ${currentIndex < 0 ? "selected" : ""}>${p ? "Keep current default" : "Use Agent default"}</option>${options}</select></label>` : ""}
-    <p class="field-note" role="alert"></p>
-    <div class="acts">${p ? `<button type="button" class="btn quiet danger" data-remove>Remove</button>` : ""}
-      <button type="button" class="btn" data-cancel>Cancel</button><button class="btn solid">${p ? "Save changes" : "Add project"}</button></div>
-    </form>`, trigger);
+      <button type="button" class="btn solid project-use-folder" data-use-folder>Use this folder</button>
+    </section>`;
+  const form = $("form", d);
+  const back = $(".project-head button", d);
+  const heading = $(".project-head span", d);
+  const title = p ? "Edit project" : "Add project";
+  heading.textContent = title;
   const name = $("[name=project]", d);
-  const folder = $("[name=folder]", d);
   const note = $(".field-note", d);
   const browseButton = $("[data-browse-folder]", d);
   const browser = $("[data-project-browser]", d);
-  const crumbs = $(".project-browser-crumbs", d);
-  const rootPicker = $("[data-folder-root]", d);
-  const submitButton = $("button.solid", d);
-  const folderList = $("[data-folder-list]", d);
-  const folderNote = $("[data-folder-note]", d);
-  const useFolder = $("[data-use-folder]", d);
-  const parentButton = $("[data-folder-up]", d);
-  let listing = null;
+  const folder = $("[name=folder]", browser);
+  const rootPicker = $("[data-folder-root]", browser);
+  const locationBar = $(".project-browser-head", browser);
+  const folderList = $("[data-folder-list]", browser);
+  const folderNote = $("[data-folder-note]", browser);
+  const useFolder = $("[data-use-folder]", browser);
+  const parentButton = $("[data-folder-up]", browser);
+  const folderName = path => path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+  let selectedPath = wsProjectPath(p);
+  let listing;
   let browseRequest = 0;
   let nameEdited = !!p;
-  const inferredName = (path) => path.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) || "";
-  const updateSuggestedName = (path) => {
-    if (nameEdited) return;
-    const suggestion = inferredName(path);
-    name.value = suggestion.slice(0, 64);
-  };
-  const selectFolder = (path) => {
-    folder.value = path;
-    folder.scrollLeft = folder.scrollWidth;
-    folder.removeAttribute("aria-invalid");
-    note.textContent = "";
-    updateSuggestedName(path);
-  };
-  const goToFolder = async (path, select = true) => {
+  function updateFolderButton() {
+    $("span", browseButton).textContent = folderName(selectedPath) || "Choose folder";
+    browseButton.setAttribute("aria-label", selectedPath ? "Choose folder, current folder " + folderName(selectedPath) : "Choose folder");
+  }
+  updateFolderButton();
+  name.oninput = () => { nameEdited = !!name.value; };
+
+  async function goToFolder(path) {
     const requestId = ++browseRequest;
+    // Folder rows are replaced after navigation. Keep keyboard focus in this view.
+    if (folderList.contains(document.activeElement) || document.activeElement === parentButton) {
+      back.focus({ preventScroll: true });
+    }
     folderNote.textContent = "Loading folders…";
-    submitButton.disabled = true;
-    folderList.replaceChildren();
-    crumbs.replaceChildren();
-    useFolder.hidden = true;
+    useFolder.disabled = true;
     parentButton.disabled = true;
+    folderList.inert = true;
     try {
       const result = await api("listProjectDirectories", path ? { path } : {});
       if (requestId !== browseRequest || !browser.isConnected) return;
       listing = result;
-      folderNote.textContent = result.truncated ? "Showing the first 500 folders. Enter a path above to narrow the location." : "";
-      if (select) selectFolder(result.path);
+      folderNote.textContent = result.truncated ? "Showing the first 500 folders." : "";
       rootPicker.hidden = result.roots.length < 2;
-      rootPicker.replaceChildren(...result.roots.map(root => new Option(root.path, root.path, false, root.path === result.home)));
-      useFolder.hidden = folder.value === result.path;
-      useFolder.textContent = "Use " + result.path;
-      useFolder.title = result.path;
+      rootPicker.replaceChildren(...result.roots.map(root => new Option(root.name, root.path, false, root.path === result.home)));
+      $("strong", locationBar).textContent = folderName(result.path);
       useFolder.disabled = false;
       parentButton.disabled = !result.parent;
-      for (const crumb of wsPathCrumbs(result.path, result.home)) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "project-browser-crumb";
-        button.textContent = crumb.name;
-        button.title = crumb.path;
-        if (crumb.path.replaceAll("\\", "/") === result.path.replaceAll("\\", "/")) {
-          button.disabled = true;
-          button.setAttribute("aria-current", "location");
-        } else button.addEventListener("click", () => void goToFolder(crumb.path));
-        crumbs.append(button);
-      }
-      crumbs.scrollLeft = crumbs.scrollWidth;
-      folderList.scrollTop = 0;
-      const rows = result.dirs.map((dir) => {
+      const rows = result.dirs.map(dir => {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "project-browser-dir";
-        button.title = dir.path;
         button.setAttribute("aria-label", "Open " + dir.name);
         button.innerHTML = icon("folder") + "<span></span>" + icon("chevron-right", "project-browser-chevron");
         $("span", button).textContent = dir.name;
-        button.addEventListener("click", () => void goToFolder(dir.path));
+        button.onclick = () => goToFolder(dir.path);
         return button;
       });
-      if (rows.length) folderList.replaceChildren(...rows);
-      else {
-        const empty = document.createElement("div");
-        empty.className = "project-browser-empty";
-        empty.textContent = "No visible folders here.";
-        folderList.replaceChildren(empty);
-      }
+      folderList.replaceChildren(...rows);
+      if (!rows.length) folderList.innerHTML = '<div class="project-browser-empty">No visible folders here.</div>';
+      folderList.scrollTop = 0;
+      fade(folderList);
+      flushFades();
     } catch (error) {
       if (requestId !== browseRequest) return;
-      listing = null;
       folderNote.textContent = wsError(error, "Could not browse this folder.");
+      if (listing) {
+        parentButton.disabled = !listing.parent;
+        rootPicker.value = listing.home;
+        useFolder.disabled = false;
+      } else if (path) {
+        return goToFolder();
+      }
     } finally {
-      if (requestId === browseRequest) submitButton.disabled = false;
+      if (requestId === browseRequest) folderList.inert = false;
     }
+  }
+
+  function enterPath() {
+    ++browseRequest;
+    rootPicker.hidden = locationBar.hidden = folderList.hidden = true;
+    folder.hidden = false;
+    folder.value = listing?.path || selectedPath;
+    folderNote.textContent = "";
+    useFolder.disabled = false;
+    folder.focus({ preventScroll: true });
+    folder.select();
+  }
+  function returnToForm() {
+    ++browseRequest;
+    browser.hidden = true;
+    form.hidden = false;
+    heading.textContent = title;
+    back.setAttribute("aria-label", "Back to projects");
+    Motion.enter(form, "back");
+    browseButton.focus({ preventScroll: true });
+  }
+  back.onclick = () => browser.hidden ? cancel() : returnToForm();
+  browseButton.onclick = () => {
+    form.hidden = true;
+    browser.hidden = false;
+    heading.textContent = "Choose folder";
+    back.setAttribute("aria-label", "Back to project");
+    Motion.enter(browser, "fwd");
+    if (!state.canBrowseProjects) return enterPath();
+    listing = null;
+    folder.hidden = rootPicker.hidden = true;
+    locationBar.hidden = folderList.hidden = false;
+    $("strong", locationBar).textContent = folderName(selectedPath);
+    folderList.replaceChildren();
+    back.focus({ preventScroll: true });
+    void goToFolder(selectedPath);
   };
-  const toggleBrowser = open => {
-    browser.hidden = !open;
-    browseButton.setAttribute("aria-expanded", String(open));
-    browseButton.textContent = open ? "Hide" : "Browse";
-    if (open) void goToFolder(folder.value.trim() || undefined, false);
-    else {
-      ++browseRequest;
-      submitButton.disabled = false;
-    }
-  };
-  browseButton.onclick = () => toggleBrowser(browser.hidden);
-  rootPicker.onchange = () => void goToFolder(rootPicker.value);
-  parentButton.onclick = () => {
-    if (listing?.parent) void goToFolder(listing.parent);
+  $("[data-enter-path]", browser).onclick = enterPath;
+  rootPicker.onchange = () => goToFolder(rootPicker.value);
+  parentButton.onclick = () => { if (listing?.parent) void goToFolder(listing.parent); };
+  folder.onkeydown = e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); useFolder.click(); }
   };
   useFolder.onclick = () => {
-    if (!listing) return;
-    selectFolder(listing.path);
-    toggleBrowser(false);
-    browseButton.focus();
+    const path = folder.hidden ? listing?.path : wsNormalizePath(folder.value);
+    if (!path || !/^(\/|[a-z]:[\\/])/i.test(path)) {
+      folderNote.textContent = "Enter an absolute folder path.";
+      folder.focus();
+      return;
+    }
+    selectedPath = path;
+    if (!nameEdited) name.value = folderName(path).slice(0, 64);
+    updateFolderButton();
+    browseButton.removeAttribute("aria-invalid");
+    note.textContent = "";
+    returnToForm();
   };
-  if (!p && state.canBrowseProjects) toggleBrowser(true);
-  name.addEventListener("input", () => { nameEdited = !!name.value; });
-  folder.addEventListener("input", () => {
-    if (!browser.hidden) toggleBrowser(false);
-    updateSuggestedName(folder.value);
-  });
-  folder.addEventListener("change", () => updateSuggestedName(folder.value));
   const error = (field, message) => {
     note.textContent = message;
     field.setAttribute("aria-invalid", "true");
     field.focus();
   };
-  d.addEventListener("input", () => {
+  form.addEventListener("input", () => {
     note.textContent = "";
     $$("input", d).forEach((el) => el.removeAttribute("aria-invalid"));
   });
-  $("[data-cancel]", d).onclick = closeDialog;
+  $("[data-cancel]", d).onclick = cancel;
 
   if (p) $("[data-remove]", d).onclick = () => {
     const count = state.sessions.filter((s) => wsProjectId(s) === p.id).length;
@@ -235,10 +228,9 @@ function projectDialog(trigger, p) {
       note.textContent = `Move or delete ${plural(count, "session", "sessions")} first. Archived sessions count too.`;
       return;
     }
-    closeDialog();
     const ask = dialog(`<h2 id="dlg-h">Remove ${esc(p.name)}?</h2><p>The folder and its files will stay on disk.</p>
       <p class="field-note" role="alert"></p>
-      <div class="acts"><button class="btn" type="button" data-cancel>Cancel</button><button class="btn solid danger" data-confirm>Remove project</button></div>`, trigger);
+      <div class="acts"><button class="btn" type="button" data-cancel>Cancel</button><button class="btn solid danger" data-confirm>Remove project</button></div>`, $("[data-remove]", d));
     $("[data-cancel]", ask).onclick = closeDialog;
     $("[data-confirm]", ask).onclick = async (event) => {
       const button = event.currentTarget;
@@ -246,6 +238,7 @@ function projectDialog(trigger, p) {
       try {
         await api("deleteProject", { projectId: p.id });
         closeDialog();
+        closeProjects();
         await refreshWorkspace();
         if (state.project === p.id) switchProject(wsProjects()[0]?.id || null);
       } catch (error) {
@@ -255,22 +248,19 @@ function projectDialog(trigger, p) {
     };
   };
 
-  $("form", d).onsubmit = async (event) => {
+  form.onsubmit = async (event) => {
     event.preventDefault();
     const title = name.value.trim();
-    const path = wsNormalizePath(folder.value);
-    if (!path) return error(folder, "Choose a workspace folder or enter its full path.");
+    const path = selectedPath;
+    if (!path) return error(browseButton, "Choose a folder.");
     if (!title) return error(name, "Give the project a name.");
     if (projects.some((x) => x.id !== p?.id && String(x.name).toLocaleLowerCase() === title.toLocaleLowerCase())) {
       return error(name, "A project already uses this name.");
     }
-    if (!/^(\/|[a-z]:[\\/])/i.test(path)) {
-      return error(folder, "Enter an absolute folder path, such as /workspaces/windline.");
-    }
     if (projects.some((x) => x.id !== p?.id && wsProjectPath(x) === path)) {
-      return error(folder, "This folder already belongs to another project.");
+      return error(browseButton, "This folder already belongs to another project.");
     }
-    const submit = $("button.solid", d);
+    const submit = $("button.solid", form);
     submit.disabled = true;
     note.textContent = "";
     try {
@@ -285,7 +275,7 @@ function projectDialog(trigger, p) {
       } else {
         created = await api("createProject", { name: title, workspaceDir: path, ...selection });
       }
-      closeDialog();
+      closeProjects();
       if (changed) delete state.modelProject;
       state.keepScroll = true;
       await refreshWorkspace();
@@ -743,6 +733,7 @@ function compactReason(s) {
 }
 
 function wsContextSize(s) {
+  if (s?.usage?.contextWindow > 0) return s.usage.contextWindow;
   const ref = s?.model;
   if (!ref || typeof model !== "function") return undefined;
   try { return model(ref)?.contextWindow; } catch { return undefined; }
@@ -760,11 +751,13 @@ function contextPop(trigger) {
   const pct = state.context[s.id];
   const size = wsContextSize(s);
   const reason = compactReason(s);
-  const usage = pct == null ? "<b>Context usage unknown</b>" :
-    `<b>${pct}% of context used</b>${size ? `<span>${s.usage.contextTokens.toLocaleString()} of ${wsTokens(size)} tokens</span>` : ""}`;
-  const html = `<div class="ctx-row">${ring(pct || 0, 28, 3)}<div class="ctx-txt">${usage}</div>
-    <button class="btn sm" data-act="compact" ${reason ? "disabled" : ""}>${icon("fold-vertical")}Compact</button></div>
-    ${reason ? `<p class="ctx-note" tabindex="-1">${esc(reason)}</p>` : ""}`;
+  const count = s.usage?.contextTokens;
+  const usage = count != null
+    ? `<b>${pct == null ? "Context used" : pct + "% of context used"}</b><span>${count.toLocaleString()}${size ? " of " + wsTokens(size) : ""} tokens</span>`
+    : `<b>Context</b><span>${size ? wsTokens(size) + " token window" : "Usage not reported"}</span>`;
+  const html = `<div class="ctx-row">${ring(pct || 0, 28, 3)}<div class="ctx-txt">${usage}</div></div>
+    ${reason ? `<p class="ctx-note" tabindex="-1">${esc(reason)}</p>` : ""}
+    <button class="btn" data-act="compact" ${reason ? "disabled" : ""}>${icon("fold-vertical")}Compact</button>`;
   openMenu(trigger, html, { cls: "ctx-pop", role: "dialog", label: "Context", align: "end", above: true,
     focus: reason ? ".ctx-note" : "[data-act=compact]" });
 }

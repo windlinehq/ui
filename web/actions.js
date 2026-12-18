@@ -50,7 +50,7 @@ async function submit() {
   const key = draftKey();
   const input = $("#input");
   const s = session(state.route.id);
-  if (!input || sending.has(key) || s?.archived || s?.compacting || WindlineAttach.busy(key)) return;
+  if (!input || sending.has(key) || approvalChanges.has(key) || s?.archived || s?.compacting || WindlineAttach.busy(key)) return;
   const draft = input.value;
   const files = WindlineAttach.list(key).slice();
   if (!files.length && !draft.trim()) return;
@@ -66,6 +66,7 @@ async function submit() {
   }
   const focus = document.activeElement === input;
   const projectId = state.project;
+  const draftApprovalMode = state.approvalMode;
   const chosen = modelRef(ref, state.newEffort, state.fast);
   sending.add(key);
   syncSend();
@@ -76,8 +77,9 @@ async function submit() {
       const title =
         draft.trim().replace(/\s+/g, " ").slice(0, 90) ||
         files[0].name + (files.length > 1 ? " and " + (files.length - 1) + " more" : "");
-      created = await api("createSession", { projectId, title, model: chosen });
+      created = await api("createSession", { projectId, title, model: chosen, approvalMode: draftApprovalMode });
       state.sessions.unshift(updateSession(created));
+      if (state.project === projectId) state.approvalMode = "manual";
     }
     const sessionId = s?.id || created.id;
     const result = await api("sendMessage", {
@@ -222,6 +224,66 @@ function queueHtml(s) {
     .join("");
 }
 
+// Only shorten known provider text. Hooks can change the prompt independently
+// of the metadata, so never substitute a command that isn't in the request.
+function approvalHtml({ prompt, metadata = {}, caller }) {
+  const id = providerName(String(caller || "").replace(/^plugin:/, "") || String(metadata.provider || ""));
+  const provider = providerBrands[id]?.name || id;
+  let title = "Allow this action?", body = prompt, command = "", cwd = "", details = "";
+  if (id === "codex") {
+    const kinds = {
+      command: ["command execution", metadata.actionKind === "writeStdin" ? "Send input to command?" : "Run command?"],
+      network: ["network access", "Allow network access?"],
+      fileChange: ["file change", "Allow file changes?"],
+      permissions: ["additional permissions", "Grant permissions for this turn?"],
+    };
+    const kind = kinds[metadata.nativeTool];
+    const header = kind && `Codex requests approval for ${kind[0]}.\n`;
+    if (header && body.startsWith(header)) {
+      title = kind[1];
+      body = body.slice(header.length);
+      const scope = "\nApproval applies to this request only, and any additional permission grant is limited to this turn.";
+      if (body.endsWith(scope)) {
+        body = body.slice(0, -scope.length);
+        details = scope.trim();
+      }
+      const display = value => typeof value === "string" ? value : JSON.stringify(value);
+      const policy = "\nProposed execution policy amendment: " + display(metadata.proposedExecpolicyAmendment);
+      if (metadata.proposedExecpolicyAmendment && body.endsWith(policy)) {
+        body = body.slice(0, -policy.length);
+        details = (policy + "\n" + details).trim();
+      }
+      if (metadata.nativeTool === "command" && metadata.command && metadata.cwd) {
+        const action = "Action kind: " + metadata.actionKind + "\n";
+        const prefix = (body.startsWith(action) ? action : "") +
+          `Command: ${display(metadata.command)}\nWorking directory: ${metadata.cwd}`;
+        if (body === prefix || body.startsWith(prefix + "\n")) {
+          command = display(metadata.command);
+          cwd = metadata.cwd;
+          body = body.slice(prefix.length).replace(/^\n/, "").replace(/^Codex reason: /, "");
+        }
+      }
+    }
+  } else {
+    const parts = prompt.match(/^([^\n]{1,120}\?)\n([\s\S]+)$/);
+    if (parts) {
+      title = parts[1];
+      body = parts[2];
+      if (body.startsWith("Command: ")) {
+        command = body.slice("Command: ".length);
+        body = "";
+      }
+    }
+  }
+  const content = `<div class="ask-h" id="ask-h">${icon(command ? "terminal" : "shield-check")}<span>${esc(title)}</span>
+      ${provider ? `<small>${esc(provider)}</small>` : ""}</div>
+    ${command ? `<pre dir="ltr"><code>${esc(command)}</code>${cwd ? `<span class="approval-cwd">${icon("folder")}<span>${esc(cwd)}</span></span>` : ""}</pre>` : ""}
+    ${body ? `<div class="approval-body">${esc(body)}</div>` : ""}
+    ${details ? `<p id="approval-details">${esc(details)}</p>` : ""}`;
+  const disclosure = details ? `<button type="button" data-act="approval-details" aria-controls="approval-details" aria-expanded="false">${icon("chevron-right")}Details</button>` : "";
+  return { content, disclosure };
+}
+
 let expiryTimer;
 function interactionHtml(ask) {
   clearTimeout(expiryTimer);
@@ -231,11 +293,12 @@ function interactionHtml(ask) {
   expiryTimer = setTimeout(() => handleEvent({ type: "session", sessionId: ask.sessionId }), delay + 10);
   const button = (value, label, solid = false) =>
     `<button type="button" class="btn ${solid ? "solid" : ""}" data-act="ask" data-answer="${esc(value)}" data-interaction="${esc(ask.interactionId)}">${esc(label)}</button>`;
-  return `<div class="ask-wrap" data-k="ask:${esc(ask.interactionId)}" data-fx="fold"><div class="ask" role="group" aria-labelledby="ask-h">
-    <div class="ask-h" id="ask-h">${icon("hand")}${esc(ask.prompt)}</div>
+  const approval = ask.kind === "approval" && approvalHtml(ask);
+  return `<div class="ask-wrap${approval ? " approval-request" : ""}" data-k="ask:${esc(ask.interactionId)}" data-fx="fold"><div class="ask" role="group" aria-labelledby="ask-h">
+    ${approval ? approval.content : `<div class="ask-h" id="ask-h">${icon("hand")}${esc(ask.prompt)}</div>`}
     ${(ask.options || []).map((o, i) => `<div class="ask-option">${button("option-" + i, o.label)}${o.description ? `<p>${esc(o.description)}</p>` : ""}</div>`).join("")}
-    ${ask.kind === "approval" ? "" : `<input class="answer" aria-label="Your answer" placeholder="Your answer" autocomplete="off">`}
-    </div><div class="ask-actions">${ask.kind === "approval" ? button("deny", "Deny") + button("once", "Allow once", true) : button("text", "Answer", true)}</div></div>`;
+    ${approval ? "" : `<input class="answer" aria-label="Your answer" placeholder="Your answer" autocomplete="off">`}
+    </div><div class="ask-actions">${approval ? approval.disclosure + button("deny", "Deny") + button("once", "Allow once", true) : button("text", "Answer", true)}</div></div>`;
 }
 
 async function answer(id, how, interactionId) {
@@ -276,6 +339,7 @@ document.addEventListener("keydown", (e) => {
 let preserveDrafts = true;
 function clearWorkspace() {
   preserveDrafts = false;
+  state.approvalMode = "manual";
   try {
     sessionStorage.removeItem("wl:workspace:" + WindlineAuth.userId);
   } catch {}
