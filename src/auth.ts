@@ -1,3 +1,4 @@
+import { warn } from "./log";
 import { getAuthForm, isAuthFormPayload } from "@windline/sdk";
 import type {
   AuthForm,
@@ -322,6 +323,7 @@ export class Auth {
     try {
       names = this.ctx.scopes.providers(AUTH_REF);
     } catch {
+      warn(this.ctx, "Authentication provider discovery failed.");
       names = [];
     }
     const found: Array<{ name: string; label: string; flow: PublicFlow; form?: AuthForm }> = [];
@@ -652,7 +654,7 @@ export class Auth {
     try {
       this.ctx.tokens.revoke(token, { token });
     } catch {
-      /* deleting the server session still invalidates this browser */
+      warn(this.ctx, "Token revocation failed. The browser session was removed.");
     }
   }
 

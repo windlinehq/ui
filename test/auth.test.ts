@@ -7,6 +7,7 @@ const initialChallenge = "server-only-initial-challenge";
 const nextChallenge = "server-only-continuation-challenge";
 
 function harness() {
+  const logs: string[] = [];
   const live = new Map<string, { userId: string; expiresAt: number | null }>();
   let challengeNumber = 0;
   let revoked = 0;
@@ -136,6 +137,7 @@ function harness() {
   };
   const context = {
     name: "ui",
+    log: (message: string) => logs.push(message),
     dataDir: "/tmp",
     missingWantedScopes: [],
     config: {},
@@ -144,6 +146,8 @@ function harness() {
   } as unknown as PluginContext;
   return {
     auth: new Auth(context),
+    logs,
+    tokens,
     live,
     get revoked() {
       return revoked;
@@ -218,6 +222,12 @@ test("credential challenges stay server-side through a provider continuation and
   const sessionCookie = cookieFrom(finish);
   expect(finish.headers.get("set-cookie")).toContain("HttpOnly");
   expect(finish.headers.get("set-cookie")).toContain("SameSite=Lax");
+
+  expect(sessionCookie).not.toContain("opaque-core-token");
+  const urlOnly = new URL("/api/auth/session", origin);
+  urlOnly.searchParams.set("_wl_auth", sessionCookie.slice("wl_session=".length));
+  expect(auth.verify(new Request(urlOnly))).toBeNull();
+  expect(await (await auth.handle(new Request(urlOnly))).json()).toEqual({ authenticated: false });
 
   const verifyRequest = new Request(`${origin}/api/auth/session`, { headers: { Cookie: sessionCookie } });
   expect(auth.verify(verifyRequest)).toEqual({
@@ -349,4 +359,19 @@ test("redirect providers may ask for another form in the starting browser", asyn
   const step = await (await auth.handle(post("/api/auth/resume", body, cookie))).json();
   expect(step.flow).toBe("credentials");
   expect(JSON.stringify(step)).not.toContain("private-step");
+});
+
+test("logout reports revocation failure without logging the token or retaining the session", async () => {
+  const { auth, tokens, logs } = harness();
+  const start = await auth.handle(post("/api/auth/begin", { provider: "device" }));
+  const { attemptId } = await start.json();
+  const login = await auth.handle(
+    post("/api/auth/device/poll", { attemptId }, cookieFrom(start, "wl_auth_visitor")),
+  );
+  const cookie = cookieFrom(login);
+  tokens.revoke = () => { throw new Error("private token details"); };
+  const logout = await auth.handle(post("/api/auth/logout", {}, cookie));
+  expect(logout.status).toBe(200);
+  expect(logs).toEqual(["Token revocation failed. The browser session was removed."]);
+  expect((await auth.handle(new Request(origin + "/api/auth/session", { headers: { Cookie: cookie } }))).status).toBe(401);
 });

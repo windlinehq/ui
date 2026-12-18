@@ -1,4 +1,5 @@
 import { settingsPermissions, type PluginContext, type SettingsScope } from "@windline/sdk";
+import { warn } from "./log";
 
 const SETTINGS_METHODS = new Set<keyof SettingsScope>([
   "open",
@@ -90,6 +91,9 @@ export async function settings(ctx: PluginContext, token: string, body: unknown)
   });
 
   const result = await ctx.scopes.call("settings@1", provider, body.method, delegatedInput);
+  if (isRecord(result) && (result.code === "OUTCOME_UNKNOWN" || result.code === "UNAVAILABLE")) {
+    warn(ctx, `Settings ${body.method} failed for ${provider} code=${result.code}`);
+  }
   if (isRecord(result) && result.code === "DENIED") {
     const needed = [settingsPermissions.read(provider)];
     if (body.method === "save" || body.method === "change") needed.push(settingsPermissions.write(provider));
