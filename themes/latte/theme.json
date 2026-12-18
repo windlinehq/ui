@@ -1,0 +1,24 @@
+{
+  "name": "Latte",
+  "scheme": "light",
+  "colors": {
+    "bg": "#eff1f5",
+    "panel": "#e6e9ef",
+    "surface": "#fbfbfd",
+    "raised": "#dce0e8",
+    "border": "#ccd0da",
+    "strong": "#acb0be",
+    "text": "#4c4f69",
+    "muted": "#6c6f85",
+    "faint": "#9ca0b0",
+    "accent": "#8839ef",
+    "on-accent": "#ffffff",
+    "user": "#e1d7f4",
+    "code": "#e8ebef",
+    "danger": "#d20f39",
+    "warn": "#df8e1d",
+    "ok": "#40a02b",
+    "shadow": "rgba(15, 15, 20, 0.08)"
+  },
+  "order": 16
+}

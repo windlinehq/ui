@@ -1,0 +1,25 @@
+{
+  "name": "Fluid",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#050508",
+    "panel": "#0f0f12",
+    "surface": "#131316",
+    "raised": "#1d1d20",
+    "border": "#26262a",
+    "strong": "#434346",
+    "text": "#f4f4f8",
+    "muted": "#c4c4d0",
+    "faint": "#9a9aa8",
+    "accent": "#ffffff",
+    "on-accent": "#050508",
+    "user": "#373739",
+    "code": "#030305",
+    "danger": "#f87171",
+    "warn": "#fbbf24",
+    "ok": "#4ade80",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "effect": "fluid",
+  "order": 34
+}

@@ -1,0 +1,179 @@
+:root {
+  --r-md: 0px;
+  --r-lg: 0px;
+  --r-xl: 0px;
+}
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .2 0 0 0 0 .2 0 0 0 0 .18 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.2;
+  mix-blend-mode: multiply;
+}
+.main:not([data-landing]) .messages::before {
+  content: "The Valet Times";
+  flex: none;
+  padding: 4px 0 8px;
+  border-bottom: 5px double var(--text);
+  text-align: center;
+  font:
+    500 clamp(38px, 5vw, 68px) / 1.05 "Grenze Gotisch",
+    serif;
+}
+.chat-header {
+  background: linear-gradient(var(--bg) 70%, transparent);
+}
+.chat-header .session-title {
+  font: 700 10.5px / 1.2 var(--font);
+  font-style: normal;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.chat-header .session-title::before {
+  content: "No. 451  \00B7  ";
+}
+.chat-header .session-title::after {
+  content: "  \00B7  Price one token";
+}
+.msg.assistant .bubble::before {
+  content: "By Valet  \2014  Staff Writer";
+  display: block;
+  margin-bottom: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--text);
+  font: 700 10.5px / 1.2 var(--font);
+  font-style: normal;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.msg.assistant .bubble > div {
+  text-align: justify;
+  hyphens: auto;
+}
+.msg.assistant .bubble > div > p:not(.md-h):first-of-type::first-line {
+  font-variant: small-caps;
+  letter-spacing: 0.03em;
+}
+@container chat (min-width: 620px) {
+  .msg.assistant .bubble > div:has(> :nth-child(4)) {
+    columns: 2;
+    column-gap: 30px;
+    column-rule: 1px solid var(--border);
+  }
+}
+.msg.assistant .bubble :is(.code-block, .md-table, .md-quote, ul, ol) {
+  break-inside: avoid;
+}
+.msg.assistant .bubble .md-h {
+  column-span: all;
+  margin-bottom: 12px;
+  font: 800 2.1em / 1.05 var(--font-head);
+  text-align: left;
+}
+.msg .bubble .md-quote {
+  margin: 4px 0 12px;
+  padding: 10px 0;
+  border: none;
+  border-block: 2px solid var(--text);
+  text-align: center;
+  color: var(--text);
+  font: italic 600 1.3em / 1.25 var(--font-head);
+}
+.msg .bubble pre,
+.md-table {
+  background: none;
+  border: 1px solid var(--text);
+}
+.md-table thead th {
+  background: none;
+  border-bottom: 2px solid var(--text);
+}
+.msg .bubble a {
+  color: var(--text);
+}
+.msg img,
+.fig-pic img {
+  filter: grayscale(1) contrast(1.15);
+}
+.msg.user .bubble {
+  padding: 12px 16px;
+  border: 1px solid var(--text);
+  border-radius: 0;
+  background: var(--surface);
+  box-shadow: 3px 3px 0 var(--text);
+  font-style: italic;
+}
+.msg.user .bubble::before {
+  content: "Letter to the editor";
+  display: block;
+  margin-bottom: 6px;
+  font: 700 10.5px / 1.2 var(--font);
+  font-style: normal;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.msg.user .bubble::after {
+  content: "\2014  A concerned reader";
+  display: block;
+  margin-top: 4px;
+  text-align: right;
+  font-size: 0.85em;
+}
+.sidebar {
+  background: none;
+  border: none;
+  border-right: 1px solid var(--text);
+  border-radius: 0;
+  box-shadow: none;
+}
+.sidebar .brand {
+  font:
+    500 23px / 1 "Grenze Gotisch",
+    serif;
+  letter-spacing: 0;
+}
+.sidebar .sessions {
+  counter-reset: page;
+}
+.session-item {
+  counter-increment: page;
+}
+.session-row .title::before {
+  content: "A" counter(page) "   ";
+  font-weight: 700;
+}
+.session-row.open {
+  background: none;
+}
+.session-row.open .title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.composer {
+  border: 1px solid var(--text);
+  background: var(--surface);
+  box-shadow: none;
+}
+.composer:focus-within {
+  border-color: var(--text);
+  box-shadow: 3px 3px 0 var(--text);
+}
+.composer::before {
+  content: "Classifieds";
+  position: absolute;
+  top: -9px;
+  left: 18px;
+  padding: 0 6px;
+  background: var(--bg);
+  font: 700 10.5px / 1.2 var(--font);
+  font-style: normal;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  line-height: 16px;
+}
+.composer .send:not(:disabled) {
+  border-radius: 0;
+}

@@ -1,0 +1,24 @@
+{
+  "name": "Glasshouse",
+  "scheme": "light",
+  "colors": {
+    "bg": "#f6f3fc",
+    "panel": "#efedf6",
+    "surface": "#ffffff",
+    "raised": "#e7e4ee",
+    "border": "#dcd9e3",
+    "strong": "#c0bdc9",
+    "text": "#1d1b2e",
+    "muted": "#59557a",
+    "faint": "#8f8aae",
+    "accent": "#6d4aff",
+    "on-accent": "#ffffff",
+    "user": "#e3dbfc",
+    "code": "#edeaf4",
+    "danger": "#dc2626",
+    "warn": "#b45309",
+    "ok": "#16a34a",
+    "shadow": "rgba(15, 15, 20, 0.08)"
+  },
+  "order": 23
+}

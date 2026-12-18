@@ -1,0 +1,23 @@
+body::after {
+  content: "WCAG AA: fail   AAA: fail   vibes: immaculate";
+  position: fixed;
+  right: 18px;
+  bottom: 10px;
+  z-index: 9999;
+  pointer-events: none;
+  font-size: 11px;
+  color: #969696;
+}
+.msg .bubble {
+  filter: blur(0.5px);
+  transition: filter 0.4s ease;
+}
+.msg:hover .bubble {
+  filter: none;
+}
+.sidebar,
+.composer,
+.modal,
+.menu {
+  box-shadow: none;
+}

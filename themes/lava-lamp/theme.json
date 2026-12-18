@@ -1,0 +1,24 @@
+{
+  "name": "Lava Lamp",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#1d0b2b",
+    "panel": "#261433",
+    "surface": "#2b1936",
+    "raised": "#34223e",
+    "border": "#3d2b46",
+    "strong": "#58475d",
+    "text": "#fff1ea",
+    "muted": "#f0c9bd",
+    "faint": "#b88a98",
+    "accent": "#ff8a5c",
+    "on-accent": "#0a0a0b",
+    "user": "#4a2435",
+    "code": "#13071c",
+    "danger": "#f87171",
+    "warn": "#fbbf24",
+    "ok": "#4ade80",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "order": 33
+}

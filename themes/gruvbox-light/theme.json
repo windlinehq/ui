@@ -1,0 +1,24 @@
+{
+  "name": "Gruvbox Light",
+  "scheme": "light",
+  "colors": {
+    "bg": "#fbf1c7",
+    "panel": "#f2e5bc",
+    "surface": "#fdf6d6",
+    "raised": "#ebdbb2",
+    "border": "#e0d0a0",
+    "strong": "#d5c4a1",
+    "text": "#3c3836",
+    "muted": "#665c54",
+    "faint": "#928374",
+    "accent": "#af3a03",
+    "on-accent": "#ffffff",
+    "user": "#f0d7ac",
+    "code": "#f3eac1",
+    "danger": "#9d0006",
+    "warn": "#b57614",
+    "ok": "#79740e",
+    "shadow": "rgba(15, 15, 20, 0.08)"
+  },
+  "order": 18
+}

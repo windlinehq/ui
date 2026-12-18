@@ -1,0 +1,164 @@
+/* biome-ignore-all lint/complexity/noImportantStyles: The inspector overlays theme and content styles. */
+:where(.app, .modal-backdrop) :is(div) {
+  outline: 1px solid rgba(242, 139, 130, 0.22);
+  outline-offset: -1px;
+}
+:where(.app, .modal-backdrop) :is(p, li) {
+  outline: 1px solid rgba(253, 214, 99, 0.3);
+  outline-offset: -1px;
+}
+:where(.app, .modal-backdrop) :is(span) {
+  outline: 1px solid rgba(129, 201, 149, 0.26);
+  outline-offset: -1px;
+}
+:where(.app, .modal-backdrop) :is(button, a) {
+  outline: 1px solid rgba(138, 180, 248, 0.34);
+  outline-offset: -1px;
+}
+:where(.app, .modal-backdrop) :is(pre, code) {
+  outline: 1px solid rgba(120, 217, 236, 0.3);
+  outline-offset: -1px;
+}
+:hover:not(:has(:hover)) {
+  anchor-name: --inspect;
+  outline: 1px solid #8ab4f8 !important;
+  background-image:
+    linear-gradient(rgba(111, 168, 220, 0.55), rgba(111, 168, 220, 0.55)),
+    linear-gradient(rgba(147, 196, 125, 0.55), rgba(147, 196, 125, 0.55)) !important;
+  background-clip: content-box, padding-box !important;
+}
+:hover:not(:has(:hover))::after {
+  position: fixed;
+  position-anchor: --inspect;
+  top: anchor(bottom, 100%);
+  left: anchor(left, 0px);
+  position-try-fallbacks: flip-block;
+  z-index: 10000;
+  margin-top: 4px;
+  padding: 3px 7px;
+  border-radius: 3px;
+  background: #3c4043;
+  color: #f28b82;
+  font: 500 11px / 1.4 var(--mono);
+  white-space: nowrap;
+  text-transform: none;
+  letter-spacing: 0;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+div:hover:not(:has(:hover))::after {
+  content: "div";
+}
+div[class]:hover:not(:has(:hover))::after {
+  content: "div." attr(class);
+}
+span:hover:not(:has(:hover))::after {
+  content: "span";
+}
+span[class]:hover:not(:has(:hover))::after {
+  content: "span." attr(class);
+}
+p:hover:not(:has(:hover))::after {
+  content: "p";
+}
+p[class]:hover:not(:has(:hover))::after {
+  content: "p." attr(class);
+}
+button:hover:not(:has(:hover))::after {
+  content: "button";
+}
+button[class]:hover:not(:has(:hover))::after {
+  content: "button." attr(class);
+}
+li:hover:not(:has(:hover))::after {
+  content: "li";
+}
+li[class]:hover:not(:has(:hover))::after {
+  content: "li." attr(class);
+}
+ul:hover:not(:has(:hover))::after {
+  content: "ul";
+}
+ul[class]:hover:not(:has(:hover))::after {
+  content: "ul." attr(class);
+}
+ol:hover:not(:has(:hover))::after {
+  content: "ol";
+}
+ol[class]:hover:not(:has(:hover))::after {
+  content: "ol." attr(class);
+}
+a:hover:not(:has(:hover))::after {
+  content: "a";
+}
+a[class]:hover:not(:has(:hover))::after {
+  content: "a." attr(class);
+}
+code:hover:not(:has(:hover))::after {
+  content: "code";
+}
+code[class]:hover:not(:has(:hover))::after {
+  content: "code." attr(class);
+}
+pre:hover:not(:has(:hover))::after {
+  content: "pre";
+}
+pre[class]:hover:not(:has(:hover))::after {
+  content: "pre." attr(class);
+}
+strong:hover:not(:has(:hover))::after {
+  content: "strong";
+}
+strong[class]:hover:not(:has(:hover))::after {
+  content: "strong." attr(class);
+}
+em:hover:not(:has(:hover))::after {
+  content: "em";
+}
+em[class]:hover:not(:has(:hover))::after {
+  content: "em." attr(class);
+}
+label:hover:not(:has(:hover))::after {
+  content: "label";
+}
+label[class]:hover:not(:has(:hover))::after {
+  content: "label." attr(class);
+}
+table:hover:not(:has(:hover))::after {
+  content: "table";
+}
+table[class]:hover:not(:has(:hover))::after {
+  content: "table." attr(class);
+}
+tr:hover:not(:has(:hover))::after {
+  content: "tr";
+}
+tr[class]:hover:not(:has(:hover))::after {
+  content: "tr." attr(class);
+}
+td:hover:not(:has(:hover))::after {
+  content: "td";
+}
+td[class]:hover:not(:has(:hover))::after {
+  content: "td." attr(class);
+}
+th:hover:not(:has(:hover))::after {
+  content: "th";
+}
+th[class]:hover:not(:has(:hover))::after {
+  content: "th." attr(class);
+}
+body::after {
+  content: "Hover anything to inspect it";
+  position: fixed;
+  right: 18px;
+  bottom: 12px;
+  font: 11px var(--mono);
+  color: var(--faint);
+  pointer-events: none;
+}
+@media (max-width: 1299px) {
+  body::after {
+    display: none;
+  }
+}

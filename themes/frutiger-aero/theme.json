@@ -1,0 +1,29 @@
+{
+  "name": "Frutiger Aero",
+  "scheme": "light",
+  "colors": {
+    "bg": "#79c9ef",
+    "panel": "#d7f2fa",
+    "surface": "#f4fdff",
+    "raised": "#c4ebf5",
+    "border": "#a8d8e7",
+    "strong": "#6eb8d2",
+    "text": "#10334f",
+    "muted": "#3f7390",
+    "faint": "#6fa4bb",
+    "accent": "#009fe3",
+    "on-accent": "#0a0a0b",
+    "user": "#a8ecfb",
+    "code": "#d9f2f7",
+    "danger": "#d63f57",
+    "warn": "#d97706",
+    "ok": "#129e5a",
+    "shadow": "rgba(0, 92, 140, 0.32)"
+  },
+  "fonts": {
+    "sans": "Frutiger, Segoe UI, Calibri, Candara, \"Trebuchet MS\"",
+    "mono": "ui-monospace, SFMono-Regular, \"JetBrains Mono\", Menlo, Consolas",
+    "heading": "Frutiger, Segoe UI, Calibri, Candara"
+  },
+  "order": 24
+}

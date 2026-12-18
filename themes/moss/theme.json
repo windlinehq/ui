@@ -1,0 +1,24 @@
+{
+  "name": "Moss",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#0e110f",
+    "panel": "#131815",
+    "surface": "#151a16",
+    "raised": "#1d241f",
+    "border": "#252e27",
+    "strong": "#364238",
+    "text": "#dfe6df",
+    "muted": "#9cab9f",
+    "faint": "#627066",
+    "accent": "#8fd19e",
+    "on-accent": "#0b0d0c",
+    "user": "#1e3324",
+    "code": "#0b0d0c",
+    "danger": "#f28b82",
+    "warn": "#e6c07b",
+    "ok": "#8fd19e",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "order": 3
+}

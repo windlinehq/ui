@@ -1,0 +1,64 @@
+/* Two pre-rasterized warm lava layers animated purely on the GPU compositor (transform only). */
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  inset: -25vmax;
+  z-index: -1;
+  pointer-events: none;
+  contain: strict;
+  will-change: transform;
+}
+body::before {
+  background:
+    radial-gradient(28vmax 28vmax at 24% 72%, rgba(232, 144, 28, 0.52), transparent 68%),
+    radial-gradient(32vmax 32vmax at 74% 32%, rgba(194, 24, 91, 0.5), transparent 70%),
+    radial-gradient(24vmax 24vmax at 48% 54%, rgba(216, 67, 21, 0.44), transparent 68%),
+    radial-gradient(50vmax 18vmax at 50% 96%, rgba(255, 179, 71, 0.36), transparent 70%);
+  animation: lava-drift-a 24s ease-in-out infinite alternate;
+}
+body::after {
+  background:
+    radial-gradient(26vmax 26vmax at 68% 76%, rgba(255, 94, 98, 0.46), transparent 68%),
+    radial-gradient(22vmax 22vmax at 28% 28%, rgba(232, 144, 28, 0.42), transparent 68%),
+    radial-gradient(30vmax 20vmax at 50% 10%, rgba(194, 24, 91, 0.32), transparent 70%);
+  animation: lava-drift-b 31s ease-in-out -9s infinite alternate;
+}
+@keyframes lava-drift-a {
+  0% {
+    transform: translate3d(-4%, 6%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(5%, -5%, 0) scale(1.06);
+  }
+  100% {
+    transform: translate3d(-3%, -8%, 0) scale(0.98);
+  }
+}
+@keyframes lava-drift-b {
+  0% {
+    transform: translate3d(5%, -6%, 0) scale(1.04);
+  }
+  50% {
+    transform: translate3d(-6%, 4%, 0) scale(0.96);
+  }
+  100% {
+    transform: translate3d(4%, 7%, 0) scale(1.03);
+  }
+}
+.composer,
+.menu,
+.dialog {
+  background: rgba(29, 11, 43, 0.72);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border-color: rgba(255, 200, 170, 0.16);
+}
+.prompt {
+  background: rgba(29, 11, 43, 0.55);
+  border: 1px solid rgba(255, 200, 170, 0.16);
+}
+.composer .send:not(:disabled) {
+  background: linear-gradient(135deg, #ffb347, #ff5e62);
+  color: #1d0b2b;
+}

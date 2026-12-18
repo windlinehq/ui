@@ -1,0 +1,87 @@
+:root {
+  --r-md: 4px;
+  --r-lg: 6px;
+  --r-xl: 8px;
+}
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .22 0 0 0 0 .14 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.28;
+  mix-blend-mode: multiply;
+}
+.sidebar {
+  border-radius: 6px;
+  border: 3px double var(--strong);
+  box-shadow: none;
+}
+.sidebar .brand,
+.chat-header .session-title,
+.modal-head h2 {
+  font-variant: small-caps;
+  letter-spacing: 0.08em;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+.sidebar .brand {
+  font-size: 19px;
+  color: var(--accent);
+}
+.msg.assistant .bubble {
+  hyphens: auto;
+}
+.msg.assistant .bubble > div:first-child > p:first-child {
+  display: flow-root;
+}
+.msg.assistant .bubble > div:first-child > p:first-child::first-letter {
+  float: left;
+  font-family: var(--font-head);
+  font-size: 2.7em;
+  line-height: 0.85;
+  padding: 5px 7px 0 0;
+  color: var(--accent);
+}
+.msg.user .bubble {
+  background: transparent;
+  border: 1px solid var(--strong);
+  border-radius: 2px;
+  box-shadow: 3px 3px 0 var(--border);
+  font-style: italic;
+}
+.msg .bubble .md-quote {
+  font-style: italic;
+  border-left: none;
+  padding-left: 0;
+  text-align: center;
+  color: var(--muted);
+}
+.msg .bubble .md-quote::before {
+  content: "\201C";
+  display: block;
+  font-size: 2.4em;
+  line-height: 0.6;
+  color: var(--accent);
+}
+.msg .bubble hr {
+  border: none;
+  text-align: center;
+  margin: 18px 0;
+}
+.msg .bubble hr::before {
+  content: "\2766";
+  color: var(--accent);
+  font-size: 1.2em;
+}
+.msg .bubble pre {
+  border-radius: 2px;
+  box-shadow: inset 0 1px 3px rgba(60, 40, 20, 0.12);
+}
+.composer {
+  border-radius: 6px;
+  box-shadow: inset 0 1px 3px rgba(60, 40, 20, 0.12);
+}
+.composer .send:not(:disabled) {
+  border-radius: 4px;
+}

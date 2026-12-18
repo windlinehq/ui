@@ -1,0 +1,24 @@
+{
+  "name": "Dracula",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#282a36",
+    "panel": "#21222c",
+    "surface": "#2b2d3a",
+    "raised": "#343746",
+    "border": "#44475a",
+    "strong": "#5e6067",
+    "text": "#f8f8f2",
+    "muted": "#b6b9cf",
+    "faint": "#6272a4",
+    "accent": "#bd93f9",
+    "on-accent": "#0a0a0b",
+    "user": "#463f5d",
+    "code": "#1a1b23",
+    "danger": "#ff5555",
+    "warn": "#f1fa8c",
+    "ok": "#50fa7b",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "order": 9
+}

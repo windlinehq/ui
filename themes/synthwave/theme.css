@@ -1,0 +1,125 @@
+body::before {
+  content: "";
+  position: fixed;
+  left: 50%;
+  bottom: 18vh;
+  width: 44vh;
+  height: 44vh;
+  translate: -50% 50%;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 50%;
+  background: linear-gradient(#ffe46b 10%, #ff7a59 45%, #ff2bd6 85%);
+  -webkit-mask: linear-gradient(
+    #000 48%,
+    transparent 48% 52%,
+    #000 52% 62%,
+    transparent 62% 66%,
+    #000 66% 74%,
+    transparent 74% 79%,
+    #000 79% 85%,
+    transparent 85% 91%,
+    #000 91%
+  );
+  mask: linear-gradient(
+    #000 48%,
+    transparent 48% 52%,
+    #000 52% 62%,
+    transparent 62% 66%,
+    #000 66% 74%,
+    transparent 74% 79%,
+    #000 79% 85%,
+    transparent 85% 91%,
+    #000 91%
+  );
+  opacity: 0.26;
+  filter: drop-shadow(0 0 40px #ff2bd6);
+}
+body::after {
+  content: "";
+  position: fixed;
+  left: -50%;
+  right: -50%;
+  bottom: 0;
+  height: 32vh;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(rgba(255, 79, 216, 0.7) 2px, transparent 2px) 0 0 / 64px 64px,
+    linear-gradient(90deg, rgba(255, 79, 216, 0.7) 2px, transparent 2px) 0 0 / 64px 64px,
+    linear-gradient(transparent, rgba(176, 38, 255, 0.25));
+  transform: perspective(260px) rotateX(58deg);
+  transform-origin: bottom;
+  -webkit-mask: linear-gradient(transparent, #000 70%);
+  mask: linear-gradient(transparent, #000 70%);
+  opacity: 0.6;
+  animation: synth-grid 2.4s linear infinite;
+}
+@keyframes synth-grid {
+  to {
+    background-position:
+      0 64px,
+      0 64px,
+      0 0;
+  }
+}
+.chat-header {
+  background: linear-gradient(var(--bg) 30%, transparent);
+}
+.composer-wrap::before {
+  display: none;
+}
+.sidebar {
+  background: rgba(26, 11, 46, 0.72);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border-color: rgba(0, 240, 255, 0.35);
+  box-shadow:
+    0 0 0 1px rgba(0, 240, 255, 0.08),
+    0 0 40px -12px rgba(0, 240, 255, 0.5);
+}
+.sidebar .brand {
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #fff;
+  text-shadow:
+    0 0 4px #ff4fd8,
+    0 0 12px #ff4fd8,
+    0 0 28px #b026ff;
+}
+.chat-header .session-title {
+  color: #9ff8ff;
+  text-shadow: 0 0 10px rgba(0, 240, 255, 0.6);
+}
+.session-row.open {
+  background: rgba(255, 79, 216, 0.14);
+  box-shadow: inset 2px 0 0 #ff4fd8;
+}
+.composer {
+  background: rgba(26, 11, 46, 0.8);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border-color: rgba(255, 79, 216, 0.6);
+  box-shadow: 0 0 34px -8px rgba(255, 79, 216, 0.7);
+}
+.composer:focus-within {
+  border-color: #ff4fd8;
+  box-shadow: 0 0 44px -6px rgba(255, 79, 216, 0.85);
+}
+.msg.user .bubble {
+  background: linear-gradient(135deg, #8a1fb8, #d42aa6);
+  color: #fff;
+  box-shadow: 0 0 24px -8px #ff2bd6;
+}
+.msg .bubble pre {
+  background: rgba(10, 2, 22, 0.85);
+  border-color: rgba(0, 240, 255, 0.25);
+}
+.msg .bubble strong {
+  color: #9ff8ff;
+}
+.composer .send:not(:disabled) {
+  background: linear-gradient(135deg, #ff4fd8, #b026ff);
+  box-shadow: 0 0 18px #ff4fd8;
+}

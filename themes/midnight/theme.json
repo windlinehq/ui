@@ -1,0 +1,24 @@
+{
+  "name": "Midnight",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#000000",
+    "panel": "#0a0a0c",
+    "surface": "#0d0d0f",
+    "raised": "#161618",
+    "border": "#202021",
+    "strong": "#3c3c3d",
+    "text": "#e8e8ea",
+    "muted": "#979798",
+    "faint": "#5d5d5e",
+    "accent": "#c4b5fd",
+    "on-accent": "#0a0a0b",
+    "user": "#272433",
+    "code": "#000000",
+    "danger": "#f87171",
+    "warn": "#fbbf24",
+    "ok": "#4ade80",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "order": 7
+}

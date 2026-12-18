@@ -1,0 +1,28 @@
+{
+  "name": "Phosphor",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#120a02",
+    "panel": "#1b1105",
+    "surface": "#201406",
+    "raised": "#2a1b09",
+    "border": "#33220c",
+    "strong": "#503614",
+    "text": "#ffb347",
+    "muted": "#c98a3a",
+    "faint": "#7a5420",
+    "accent": "#ffcc66",
+    "on-accent": "#0a0a0b",
+    "user": "#2a1806",
+    "code": "#0c0701",
+    "danger": "#ff6b4a",
+    "warn": "#ffd27a",
+    "ok": "#e6c060",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "fonts": {
+    "sans": "VT323, monospace",
+    "mono": "VT323, monospace"
+  },
+  "order": 26
+}

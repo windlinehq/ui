@@ -1,0 +1,24 @@
+{
+  "name": "Blossom",
+  "scheme": "light",
+  "colors": {
+    "bg": "#fff7f8",
+    "panel": "#fdeef1",
+    "surface": "#ffffff",
+    "raised": "#f9e0e6",
+    "border": "#f2d3db",
+    "strong": "#e4b8c4",
+    "text": "#3a2230",
+    "muted": "#7a5568",
+    "faint": "#b0909f",
+    "accent": "#d6336c",
+    "on-accent": "#ffffff",
+    "user": "#f9dce4",
+    "code": "#f7eef0",
+    "danger": "#dc2626",
+    "warn": "#b45309",
+    "ok": "#16a34a",
+    "shadow": "rgba(15, 15, 20, 0.08)"
+  },
+  "order": 21
+}

@@ -1,0 +1,147 @@
+:root {
+  --r-md: 0px;
+  --r-lg: 0px;
+  --r-xl: 0px;
+  --paper: #fbfaf5;
+  font-size-adjust: ex-height 0.5;
+}
+.main:not([data-landing]) .messages {
+  --edge: max(0px, calc((100% - 812px) / 2 - 28px));
+  overflow-x: hidden;
+  counter-reset: item;
+  background: linear-gradient(
+      90deg,
+      transparent var(--edge),
+      rgba(0, 0, 0, 0.07) var(--edge) calc(var(--edge) + 3px),
+      var(--paper) 0 calc(100% - var(--edge) - 3px),
+      rgba(0, 0, 0, 0.07) 0 calc(100% - var(--edge)),
+      transparent 0
+    )
+    local;
+}
+.main:not([data-landing]) .messages::before {
+  content: "*** VALET MART ***\A STORE #0451   REG 02\A OPEN 24 HOURS";
+  white-space: pre;
+  flex: none;
+  padding: 10px 0 14px;
+  border-bottom: 2px dashed;
+  text-align: center;
+  font-size: 1.3em;
+  line-height: 1.25;
+}
+.main:not([data-landing]) .messages::after {
+  content: "THANK YOU FOR CHATTING\A PLEASE COME AGAIN";
+  white-space: pre;
+  flex: none;
+  margin: 4px -28px -20px;
+  padding: 80px 0 46px;
+  text-align: center;
+  font-size: 1.15em;
+  background:
+    linear-gradient(var(--bg) 0 0) bottom / 100% 12px no-repeat,
+    conic-gradient(from 135deg at 50% 0, var(--bg) 90deg, transparent 0) left bottom 12px / 16px 9px repeat-x,
+    repeating-linear-gradient(90deg, var(--text) 0 2px, transparent 2px 5px) center 16px / 240px 54px
+    no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 3px, var(--text) 3px 4px, transparent 4px 7px) center 16px
+    / 240px 54px no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 9px, var(--text) 9px 12px, transparent 12px 13px) center
+    16px / 240px 54px no-repeat;
+}
+.messages > .msg {
+  counter-increment: item;
+}
+.messages > .msg + .msg {
+  border-top: 2px dashed color-mix(in srgb, var(--text) 35%, transparent);
+  padding-top: 16px;
+}
+.msg.user {
+  align-self: stretch;
+  max-width: none;
+}
+.msg .bubble::before {
+  display: block;
+  margin-bottom: 4px;
+}
+.msg.user .bubble::before {
+  content: "#" counter(item, decimal-leading-zero) "  CUSTOMER";
+}
+.msg.assistant .bubble::before {
+  content: "#" counter(item, decimal-leading-zero) "  VALET";
+}
+.msg.user .bubble {
+  background: none;
+  padding: 0 2px;
+  border-radius: 0;
+  text-transform: uppercase;
+}
+.msg.user .meta {
+  justify-content: flex-start;
+}
+.msg .meta::after {
+  content: "$" counter(item) ".99";
+  margin-left: auto;
+  font-size: 1.3em;
+  color: var(--text);
+}
+.msg .bubble strong {
+  background: var(--text);
+  color: var(--paper);
+  padding: 0 4px;
+  font-weight: 400;
+}
+.msg .bubble li::marker {
+  content: "* ";
+}
+.msg .bubble pre,
+.md-table {
+  background: none;
+  border: 2px dashed color-mix(in srgb, var(--text) 40%, transparent);
+}
+.md-table thead th {
+  background: none;
+  border-bottom: 2px dashed color-mix(in srgb, var(--text) 40%, transparent);
+}
+.msg .bubble p > code,
+.msg .bubble code.inline {
+  background: none;
+  outline: 1px dashed;
+}
+.msg .bubble .md-quote {
+  border-left: none;
+  text-align: center;
+}
+.msg .bubble .md-quote::before {
+  content: "- - - NOTE - - -";
+  display: block;
+}
+.sidebar {
+  background: var(--paper);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
+}
+.sidebar .brand {
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+.session-row.open {
+  background: var(--text);
+  color: var(--paper);
+}
+.session-row.open .meta {
+  color: inherit;
+}
+.composer {
+  background: var(--paper);
+  border: 2px dashed color-mix(in srgb, var(--text) 45%, transparent);
+  box-shadow: none;
+}
+.composer:focus-within {
+  border-color: var(--text);
+  box-shadow: none;
+}
+.composer .send:not(:disabled) {
+  border-radius: 0;
+}

@@ -1,0 +1,45 @@
+{
+  "name": "Valet Mono",
+  "scheme": "dark",
+  "modes": {
+    "light": {
+      "bg": "#fafafa",
+      "panel": "#f3f3f5",
+      "surface": "#ffffff",
+      "raised": "#ffffff",
+      "border": "#e4e4e7",
+      "strong": "#d4d4d8",
+      "text": "#111113",
+      "muted": "#52525b",
+      "faint": "#71717a",
+      "accent": "#111113",
+      "on-accent": "#ffffff",
+      "user": "#f0f0f3",
+      "code": "#f4f4f5",
+      "danger": "#dc2626",
+      "warn": "#b45309",
+      "ok": "#16a34a",
+      "shadow": "rgba(15, 15, 20, 0.08)"
+    },
+    "dark": {
+      "bg": "#0a0a0b",
+      "panel": "#121214",
+      "surface": "#161617",
+      "raised": "#1f1f21",
+      "border": "#262628",
+      "strong": "#3a3a3d",
+      "text": "#ededee",
+      "muted": "#a0a0a6",
+      "faint": "#68686e",
+      "accent": "#f4f4f5",
+      "on-accent": "#0a0a0b",
+      "user": "#222224",
+      "code": "#0f0f10",
+      "danger": "#f87171",
+      "warn": "#fbbf24",
+      "ok": "#4ade80",
+      "shadow": "rgba(0, 0, 0, 0.55)"
+    }
+  },
+  "order": 1
+}

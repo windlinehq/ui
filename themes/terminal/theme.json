@@ -1,0 +1,28 @@
+{
+  "name": "Terminal",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#050805",
+    "panel": "#0a0f0a",
+    "surface": "#0b110b",
+    "raised": "#122012",
+    "border": "#17301a",
+    "strong": "#24512a",
+    "text": "#b6f5b6",
+    "muted": "#7fbf7f",
+    "faint": "#487048",
+    "accent": "#3dff7a",
+    "on-accent": "#0a0a0b",
+    "user": "#0f2a14",
+    "code": "#030503",
+    "danger": "#f87171",
+    "warn": "#fbbf24",
+    "ok": "#4ade80",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "fonts": {
+    "sans": "ui-monospace, SFMono-Regular, \"JetBrains Mono\", Menlo, Consolas",
+    "mono": "ui-monospace, SFMono-Regular, \"JetBrains Mono\", Menlo, Consolas"
+  },
+  "order": 15
+}

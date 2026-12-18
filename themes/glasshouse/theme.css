@@ -1,0 +1,56 @@
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60vw 50vh at 8% 12%, #ffd9c7, transparent 70%),
+    radial-gradient(55vw 55vh at 92% 8%, #dccbff, transparent 70%),
+    radial-gradient(60vw 60vh at 80% 95%, #c4e6ff, transparent 70%),
+    radial-gradient(50vw 50vh at 15% 90%, #cdf5e4, transparent 70%), #f6f3fc;
+}
+.sidebar,
+.composer,
+.modal,
+.menu {
+  background: rgba(255, 255, 255, 0.5);
+  -webkit-backdrop-filter: blur(26px) saturate(1.6);
+  backdrop-filter: blur(26px) saturate(1.6);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 22px 50px -24px rgba(70, 50, 140, 0.28);
+}
+.chat-header {
+  background: linear-gradient(rgba(246, 243, 252, 0.55) 40%, transparent);
+}
+.composer-wrap::before {
+  display: none;
+}
+.session-row.open {
+  background: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 1px 2px rgba(70, 50, 140, 0.08);
+}
+.session-row:hover {
+  background: rgba(255, 255, 255, 0.45);
+}
+.msg.user .bubble {
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 8px 24px -14px rgba(70, 50, 140, 0.35);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.msg .bubble pre {
+  background: rgba(255, 255, 255, 0.55);
+  border-color: rgba(255, 255, 255, 0.9);
+}
+.msg .bubble p > code,
+.msg .bubble code.inline {
+  background: rgba(109, 74, 255, 0.1);
+}
+.composer .send:not(:disabled) {
+  background: linear-gradient(135deg, #8a6bff, #5b8cff);
+  box-shadow: 0 6px 18px -6px rgba(91, 108, 255, 0.6);
+}

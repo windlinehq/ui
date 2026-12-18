@@ -1,0 +1,29 @@
+{
+  "name": "Under Construction",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#000033",
+    "panel": "#008080",
+    "surface": "#0f0f30",
+    "raised": "#1a1a2e",
+    "border": "#24242c",
+    "strong": "#424226",
+    "text": "#ffff00",
+    "muted": "#00ffff",
+    "faint": "#c0c0c0",
+    "accent": "#ff00ff",
+    "on-accent": "#ffffff",
+    "user": "#33005c",
+    "code": "#000021",
+    "danger": "#ff0000",
+    "warn": "#ff8000",
+    "ok": "#00ff00",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "fonts": {
+    "sans": "\"Comic Neue\", cursive",
+    "mono": "VT323, monospace",
+    "heading": "\"Comic Neue\", cursive"
+  },
+  "order": 37
+}

@@ -1,0 +1,24 @@
+{
+  "name": "Neon Anime Rice",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#2a0047",
+    "panel": "#33064d",
+    "surface": "#370850",
+    "raised": "#3f0e57",
+    "border": "#48135d",
+    "strong": "#61246f",
+    "text": "#ff8ae2",
+    "muted": "#d65bff",
+    "faint": "#9b3dd6",
+    "accent": "#00fff0",
+    "on-accent": "#0a0a0b",
+    "user": "#ff00c8",
+    "code": "#1b002e",
+    "danger": "#ff003c",
+    "warn": "#fff200",
+    "ok": "#00ff9d",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "order": 36
+}

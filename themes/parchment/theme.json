@@ -1,0 +1,28 @@
+{
+  "name": "Parchment",
+  "scheme": "light",
+  "colors": {
+    "bg": "#f7f1e3",
+    "panel": "#efe7d4",
+    "surface": "#fbf7ec",
+    "raised": "#e8dec6",
+    "border": "#ddd1b6",
+    "strong": "#c9b994",
+    "text": "#2b2118",
+    "muted": "#65564a",
+    "faint": "#9a8a76",
+    "accent": "#7a3b1e",
+    "on-accent": "#fbf7ec",
+    "user": "#e6d8c7",
+    "code": "#efe9db",
+    "danger": "#dc2626",
+    "warn": "#b45309",
+    "ok": "#16a34a",
+    "shadow": "rgba(15, 15, 20, 0.08)"
+  },
+  "fonts": {
+    "sans": "Charter, \"Bitstream Charter\", \"Iowan Old Style\", \"Palatino Linotype\", Georgia",
+    "mono": "ui-monospace, SFMono-Regular, \"JetBrains Mono\", Menlo, Consolas"
+  },
+  "order": 19
+}

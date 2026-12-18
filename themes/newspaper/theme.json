@@ -1,0 +1,29 @@
+{
+  "name": "Newspaper",
+  "scheme": "light",
+  "colors": {
+    "bg": "#f2efe6",
+    "panel": "#ebe7dc",
+    "surface": "#faf8f2",
+    "raised": "#e4dfd2",
+    "border": "#cfc9bb",
+    "strong": "#9a9386",
+    "text": "#161616",
+    "muted": "#4a4a4a",
+    "faint": "#6e6e6e",
+    "accent": "#161616",
+    "on-accent": "#f2efe6",
+    "user": "#faf8f2",
+    "code": "#ebe7dc",
+    "danger": "#dc2626",
+    "warn": "#b45309",
+    "ok": "#16a34a",
+    "shadow": "rgba(15, 15, 20, 0.08)"
+  },
+  "fonts": {
+    "sans": "Newsreader, serif",
+    "mono": "ui-monospace, SFMono-Regular, \"JetBrains Mono\", Menlo, Consolas",
+    "heading": "\"Bodoni Moda\", serif"
+  },
+  "order": 35
+}

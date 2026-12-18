@@ -1,0 +1,24 @@
+{
+  "name": "Synthwave",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#1a0b2e",
+    "panel": "#231436",
+    "surface": "#27183b",
+    "raised": "#302143",
+    "border": "#392a4b",
+    "strong": "#534564",
+    "text": "#f5e9ff",
+    "muted": "#c9a8e8",
+    "faint": "#8a6aa8",
+    "accent": "#ff4fd8",
+    "on-accent": "#0a0a0b",
+    "user": "#481950",
+    "code": "#11071e",
+    "danger": "#ff5c8a",
+    "warn": "#ffd166",
+    "ok": "#5af7c8",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "order": 25
+}

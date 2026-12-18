@@ -1,0 +1,24 @@
+{
+  "name": "Pitch Black",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#000000",
+    "panel": "#000000",
+    "surface": "#000000",
+    "raised": "#101010",
+    "border": "#1f1f1f",
+    "strong": "#3a3a3a",
+    "text": "#f2f2f2",
+    "muted": "#9a9a9a",
+    "faint": "#5c5c5c",
+    "accent": "#ffffff",
+    "on-accent": "#000000",
+    "user": "#161616",
+    "code": "#000000",
+    "danger": "#f87171",
+    "warn": "#fbbf24",
+    "ok": "#4ade80",
+    "shadow": "rgba(0, 0, 0, 0.9)"
+  },
+  "order": 6
+}

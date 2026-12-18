@@ -1,0 +1,24 @@
+{
+  "name": "Tokyo Night",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#1a1b26",
+    "panel": "#16161e",
+    "surface": "#1f2335",
+    "raised": "#292e42",
+    "border": "#2f334d",
+    "strong": "#3b4261",
+    "text": "#c0caf5",
+    "muted": "#a9b1d6",
+    "faint": "#565f89",
+    "accent": "#7aa2f7",
+    "on-accent": "#16161e",
+    "user": "#283457",
+    "code": "#16161e",
+    "danger": "#f7768e",
+    "warn": "#e0af68",
+    "ok": "#9ece6a",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "order": 11
+}

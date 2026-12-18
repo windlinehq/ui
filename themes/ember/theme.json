@@ -1,0 +1,24 @@
+{
+  "name": "Ember",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#12100e",
+    "panel": "#181513",
+    "surface": "#1a1715",
+    "raised": "#24201c",
+    "border": "#2e2924",
+    "strong": "#433b33",
+    "text": "#ede6de",
+    "muted": "#ada296",
+    "faint": "#74695e",
+    "accent": "#f0a46c",
+    "on-accent": "#12100e",
+    "user": "#3a2a1e",
+    "code": "#0e0c0b",
+    "danger": "#f28b82",
+    "warn": "#f0c674",
+    "ok": "#a8cc8c",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "order": 4
+}

@@ -1,0 +1,28 @@
+{
+  "name": "Receipt",
+  "scheme": "light",
+  "colors": {
+    "bg": "#cfc8b8",
+    "panel": "#cac3b3",
+    "surface": "#fbfaf5",
+    "raised": "#c3bcad",
+    "border": "#bab4a5",
+    "strong": "#a39e91",
+    "text": "#1f1f1d",
+    "muted": "#4d4a43",
+    "faint": "#6f6b62",
+    "accent": "#1f1f1d",
+    "on-accent": "#fbfaf5",
+    "user": "#fbfaf5",
+    "code": "#c8c1b2",
+    "danger": "#dc2626",
+    "warn": "#b45309",
+    "ok": "#16a34a",
+    "shadow": "rgba(15, 15, 20, 0.08)"
+  },
+  "fonts": {
+    "sans": "VT323, monospace",
+    "mono": "VT323, monospace"
+  },
+  "order": 28
+}

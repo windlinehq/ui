@@ -1,0 +1,196 @@
+@property --rice-spin {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+html {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28'%3E%3Cpath d='M14 1l3 10 10 3-10 3-3 10-3-10-10-3 10-3z' fill='%23fff200' stroke='%23ff00c8' stroke-width='1.5'/%3E%3C/svg%3E")
+    14 14,
+    auto;
+}
+body {
+  animation: rice-spin 6s linear infinite;
+}
+@keyframes rice-spin {
+  to {
+    --rice-spin: 360deg;
+  }
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: -50vmax;
+  z-index: -1;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--rice-spin),
+    #ff00c8,
+    #7a00ff,
+    #00e5ff,
+    #00ff9d,
+    #fff200,
+    #ff5e00,
+    #ff00c8
+  );
+  filter: blur(70px) saturate(2.2);
+  opacity: 0.7;
+}
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cg fill='%23fff'%3E%3Cpath d='M20 10l2 6 6 2-6 2-2 6-2-6-6-2 6-2z'/%3E%3Cpath d='M110 40l1.5 4.5 4.5 1.5-4.5 1.5-1.5 4.5-1.5-4.5-4.5-1.5 4.5-1.5z'/%3E%3Cpath d='M60 120l2.5 7.5 7.5 2.5-7.5 2.5-2.5 7.5-2.5-7.5-7.5-2.5 7.5-2.5z'/%3E%3Ccircle cx='140' cy='130' r='1.5'/%3E%3Ccircle cx='80' cy='70' r='1'/%3E%3C/g%3E%3C/svg%3E");
+  animation: rice-twinkle 1.8s ease-in-out infinite alternate;
+}
+@keyframes rice-twinkle {
+  from {
+    opacity: 0.25;
+    background-position: 0 0;
+  }
+  to {
+    opacity: 0.9;
+    background-position: 12px -20px;
+  }
+}
+::selection {
+  background: #00fff0;
+  color: #ff00c8;
+}
+* {
+  scrollbar-color: #ff00c8 #2a0047;
+}
+.msg .bubble,
+.session-row .title,
+.chat-header .session-title {
+  text-shadow:
+    -1.5px 0 #00fff0,
+    1.5px 0 #ff003c,
+    0 0 12px rgba(255, 0, 200, 0.8);
+}
+.sidebar,
+.modal,
+.menu {
+  background: rgba(40, 0, 70, 0.55);
+  -webkit-backdrop-filter: blur(16px) saturate(2);
+  backdrop-filter: blur(16px) saturate(2);
+  border: 2px solid #ff00c8;
+  box-shadow:
+    0 0 0 2px #00fff0,
+    0 0 40px #ff00c8,
+    inset 0 0 30px rgba(0, 255, 240, 0.3);
+}
+.sidebar .brand {
+  font-size: 19px;
+  font-weight: 900;
+  white-space: nowrap;
+  font-style: italic;
+  background: linear-gradient(90deg, #ff00c8, #fff200, #00fff0, #ff00c8) 0 0 / 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: rice-shimmer 2.5s linear infinite;
+  filter: drop-shadow(0 0 6px #ff00c8);
+}
+.sidebar .brand::before {
+  content: "\2727\FF65\FF9F: ";
+}
+.sidebar .brand::after {
+  content: " uwu";
+}
+@keyframes rice-shimmer {
+  to {
+    background-position: 300% 0;
+  }
+}
+.session-row.open {
+  background: linear-gradient(90deg, #ff00c8, #7a00ff);
+  color: #fff200;
+}
+.session-row.open .title::after {
+  content: " \2661";
+}
+.chat-header {
+  background: linear-gradient(rgba(42, 0, 71, 0.7) 40%, transparent);
+}
+.chat-header .session-title {
+  font-weight: 900;
+  font-style: italic;
+  color: #fff200;
+}
+.chat-header .session-title::after {
+  content: " ~nya";
+  color: #00fff0;
+}
+.composer-wrap::before {
+  display: none;
+}
+.messages > .msg {
+  animation: rice-bob 3s ease-in-out infinite alternate;
+}
+.messages > .msg:nth-child(odd) {
+  animation-delay: -1.5s;
+}
+@keyframes rice-bob {
+  from {
+    translate: 0 -2px;
+    rotate: -0.4deg;
+  }
+  to {
+    translate: 0 2px;
+    rotate: 0.4deg;
+  }
+}
+.msg.user .bubble {
+  background: linear-gradient(135deg, #ff00c8, #ff5e00);
+  color: #fff200;
+  border: 2px solid #fff200;
+  box-shadow:
+    0 0 24px #ff00c8,
+    6px 6px 0 #00fff0;
+}
+.msg.assistant .meta::before {
+  content: "(\FF89\25D5\30EE\25D5)\FF89*:\FF65\FF9F\2727";
+  color: #00fff0;
+  margin-right: 6px;
+}
+.msg.user .meta::after {
+  content: "(\FF61\2022\0300\1D17-)\2727";
+  color: #fff200;
+  margin-left: 6px;
+}
+.msg .bubble li::marker {
+  content: "\2661  ";
+  color: #00fff0;
+}
+.msg .bubble strong {
+  color: #00fff0;
+}
+.msg .bubble pre {
+  background: rgba(0, 0, 0, 0.55);
+  border: 2px dashed #00fff0;
+}
+.composer {
+  border: 3px solid transparent;
+  background:
+    linear-gradient(rgba(42, 0, 71, 0.85), rgba(42, 0, 71, 0.85)) padding-box,
+    conic-gradient(from var(--rice-spin), #ff00c8, #fff200, #00fff0, #7a00ff, #ff00c8) border-box;
+  box-shadow: 0 0 40px rgba(255, 0, 200, 0.8);
+}
+.composer .send:not(:disabled) {
+  background: conic-gradient(from var(--rice-spin), #ff00c8, #fff200, #00fff0, #ff00c8);
+  color: #2a0047;
+  animation: rice-wobble 0.9s ease-in-out infinite alternate;
+}
+@keyframes rice-wobble {
+  from {
+    rotate: -14deg;
+    scale: 1;
+  }
+  to {
+    rotate: 14deg;
+    scale: 1.12;
+  }
+}

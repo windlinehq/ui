@@ -1,0 +1,28 @@
+{
+  "name": "Blueprint",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#123f6e",
+    "panel": "#154778",
+    "surface": "#174c80",
+    "raised": "#1d5a93",
+    "border": "#4f7eb0",
+    "strong": "#9cbde0",
+    "text": "#eaf2fb",
+    "muted": "#b4cde8",
+    "faint": "#86a9ce",
+    "accent": "#ffffff",
+    "on-accent": "#123f6e",
+    "user": "#1a5288",
+    "code": "#0f3760",
+    "danger": "#f87171",
+    "warn": "#fbbf24",
+    "ok": "#4ade80",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "fonts": {
+    "sans": "\"Architects Daughter\", cursive",
+    "mono": "ui-monospace, SFMono-Regular, \"JetBrains Mono\", Menlo, Consolas"
+  },
+  "order": 29
+}

@@ -1,0 +1,24 @@
+{
+  "name": "Mocha",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#1e1e2e",
+    "panel": "#181825",
+    "surface": "#232334",
+    "raised": "#313244",
+    "border": "#363749",
+    "strong": "#45475a",
+    "text": "#cdd6f4",
+    "muted": "#a6adc8",
+    "faint": "#6c7086",
+    "accent": "#cba6f7",
+    "on-accent": "#0a0a0b",
+    "user": "#413956",
+    "code": "#14141e",
+    "danger": "#f38ba8",
+    "warn": "#f9e2af",
+    "ok": "#a6e3a1",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "order": 12
+}

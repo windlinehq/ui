@@ -1,0 +1,137 @@
+html {
+  timeline-scope: --gh-chat;
+}
+.scroll {
+  scroll-timeline: --gh-chat block;
+}
+/* Single pre-rasterized 4-stage sky (dawn -> day -> golden hour -> dusk) scrolled via GPU transform. */
+body::before {
+  content: "";
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 400vh;
+  z-index: -1;
+  pointer-events: none;
+  contain: strict;
+  will-change: transform;
+  background: linear-gradient(
+    to bottom,
+    #1d2848 0%,
+    #46568a 14%,
+    #e0956a 25%,
+    #1c4a84 30%,
+    #3a6fab 42%,
+    #86b3d8 50%,
+    #36397a 60%,
+    #a85a78 70%,
+    #f5a862 78%,
+    #0b0b24 85%,
+    #2a1d4a 93%,
+    #b4465a 100%
+  );
+  transform: translate3d(0, -75%, 0);
+  animation: gh-sky linear both;
+  animation-timeline: --gh-chat;
+}
+@keyframes gh-sky {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  35% {
+    transform: translate3d(0, -25%, 0);
+  }
+  70% {
+    transform: translate3d(0, -50%, 0);
+  }
+  100% {
+    transform: translate3d(0, -75%, 0);
+  }
+}
+/* Sun positioned via compositor-only translate3d instead of left/top/filter. */
+.app::before {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  left: 0;
+  top: 0;
+  width: 28vmin;
+  height: 28vmin;
+  margin-left: -14vmin;
+  margin-top: -14vmin;
+  pointer-events: none;
+  contain: strict;
+  will-change: transform, opacity;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #fff3c4 0 17%,
+    #ffcf70 28%,
+    rgba(255, 140, 80, 0.32) 50%,
+    transparent 70%
+  );
+  transform: translate3d(84vw, 98vh, 0);
+  animation: gh-sun linear both;
+  animation-timeline: --gh-chat;
+}
+@keyframes gh-sun {
+  0% {
+    transform: translate3d(12vw, 82vh, 0);
+    opacity: 0.95;
+  }
+  35% {
+    transform: translate3d(42vw, 7vh, 0);
+    opacity: 1;
+  }
+  70% {
+    transform: translate3d(66vw, 48vh, 0);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(84vw, 98vh, 0);
+    opacity: 0.7;
+  }
+}
+/* Lightweight single-layer SVG starfield + moon, composited via opacity only. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  contain: strict;
+  will-change: opacity;
+  background:
+    radial-gradient(circle at 80% 15%, #fffbe8 0 12px, rgba(255, 251, 232, 0.2) 13px 28px, transparent 44px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='280'%3E%3Cg fill='%23fff'%3E%3Ccircle cx='28' cy='34' r='1.1'/%3E%3Ccircle cx='72' cy='84' r='1'/%3E%3Ccircle cx='98' cy='22' r='1.2'/%3E%3Ccircle cx='134' cy='62' r='1'/%3E%3Ccircle cx='162' cy='16' r='1.1'/%3E%3Ccircle cx='194' cy='96' r='1'/%3E%3Ccircle cx='226' cy='40' r='1.2'/%3E%3Ccircle cx='258' cy='76' r='1'/%3E%3Ccircle cx='284' cy='18' r='1.1'/%3E%3Ccircle cx='318' cy='58' r='1'/%3E%3Ccircle cx='340' cy='108' r='1.2'/%3E%3Ccircle cx='52' cy='124' r='1'/%3E%3Ccircle cx='212' cy='132' r='1.1'/%3E%3Ccircle cx='302' cy='138' r='1'/%3E%3C/g%3E%3C/svg%3E");
+  background-repeat: no-repeat, repeat;
+  opacity: 0.9;
+  animation: gh-stars linear both;
+  animation-timeline: --gh-chat;
+}
+@keyframes gh-stars {
+  0%,
+  72% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0.9;
+  }
+}
+.composer,
+.menu,
+.dialog {
+  background: rgba(20, 14, 38, 0.68);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border-color: rgba(255, 236, 214, 0.16);
+}
+.prompt {
+  background: rgba(255, 222, 194, 0.14);
+  border: 1px solid rgba(255, 236, 214, 0.18);
+}
+.composer .send:not(:disabled) {
+  background: linear-gradient(135deg, #ffd27a, #ff7a59);
+  color: #2a1020;
+}

@@ -1,0 +1,24 @@
+{
+  "name": "Sand",
+  "scheme": "light",
+  "colors": {
+    "bg": "#faf8f5",
+    "panel": "#f2eee8",
+    "surface": "#ffffff",
+    "raised": "#ebe5dc",
+    "border": "#e3dcd1",
+    "strong": "#cfc5b6",
+    "text": "#1f1b16",
+    "muted": "#6b6157",
+    "faint": "#a3988b",
+    "accent": "#c2410c",
+    "on-accent": "#ffffff",
+    "user": "#efe7dc",
+    "code": "#f2eee8",
+    "danger": "#b91c1c",
+    "warn": "#a16207",
+    "ok": "#15803d",
+    "shadow": "rgba(60, 40, 20, 0.08)"
+  },
+  "order": 5
+}

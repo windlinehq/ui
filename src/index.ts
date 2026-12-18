@@ -1,3 +1,4 @@
+import { warn } from "./log";
 import type { PluginDefinition, PluginContext, EventEnd } from "@windline/sdk";
 import { ZodError } from "zod";
 import { homedir } from "node:os";
@@ -12,6 +13,8 @@ import { settings } from "./settings";
 import { setup } from "./setup";
 import { ClientError, dispatch } from "./agent";
 import { DirectoryError, listProjectDirectories } from "./directories";
+import { ThemeConflict, ThemeLibrary } from "./theme-library";
+import { validateTheme } from "./themes";
 
 const compress = promisify(gzip);
 const error = (message: string, status: number) => Response.json({ error: message }, { status });
@@ -27,11 +30,11 @@ const mutations = new Set([
 async function start(ctx: PluginContext) {
   const network = listener(ctx.config);
   const tls = await loadTls(ctx.config);
-  const files = await assets();
+  const library = await ThemeLibrary.open(ctx.dataDir, (message) => warn(ctx, message));
+  const files = await assets(library.themes);
   const auth = new Auth(ctx);
   const events = new Events();
-  async function handle(req: Request, port: number) {
-    const url = new URL(req.url);
+  async function handle(req: Request, port: number, url: URL) {
     if (!network.accepts(url, req.headers.get("host"), port)) return error("Invalid host.", 403);
     if (!url.pathname.startsWith("/api/")) {
       const asset = files.get(url.pathname);
@@ -63,6 +66,26 @@ async function start(ctx: PluginContext) {
     }
     if (op === "events")
       return events.connect(identity.userId, () => auth.verify(req)?.token === identity.token, req.signal);
+    if (op === "themes") {
+      const body = (await req.json().catch(() => null)) as { action?: unknown; theme?: unknown; previous?: unknown } | null;
+      const action = body?.action ?? "list";
+      if (action === "list") return Response.json(await library.refresh(), { headers: { "Cache-Control": "no-store" } });
+      if (action !== "save" && action !== "update" && action !== "delete") return error("Invalid theme action.", 400);
+      const theme = validateTheme(body?.theme);
+      const previous = body?.previous;
+      if (theme === null || (action !== "save" && typeof previous !== "string")) return error("Invalid theme.", 400);
+      try {
+        const themes =
+          action === "delete"
+            ? await library.remove(theme.id, previous as string)
+            : await library.save(theme, action === "update" ? (previous as string) : undefined);
+        return Response.json(themes, { headers: { "Cache-Control": "no-store" } });
+      } catch (cause) {
+        if (cause instanceof ThemeConflict) return error(cause.message, 409);
+        warn(ctx, `Could not write theme ${theme.id}: ${String(cause)}`);
+        return error("Could not write the theme folder.", 500);
+      }
+    }
     const input = await req.json();
     const result =
       op === "settings"
@@ -91,9 +114,10 @@ async function start(ctx: PluginContext) {
       maxRequestBodySize: 74 * 1024 * 1024,
       development: false,
       async fetch(req, server) {
+        const url = new URL(req.url);
         let res: Response;
         try {
-          res = await handle(req, server.port!);
+          res = await handle(req, server.port!, url);
         } catch (cause) {
           if (cause instanceof ClientError) res = error(cause.message, 400);
           else if (cause instanceof ZodError || cause instanceof SyntaxError)
@@ -104,6 +128,14 @@ async function start(ctx: PluginContext) {
           else if (cause instanceof Error && /workspace directory/i.test(cause.message))
             res = error("Use an absolute workspace path within the allowed roots.", 400);
           else res = error("Windline couldn’t complete the request. Refresh to check the result.", 502);
+        }
+        if (res.status >= 500) {
+          // Never log the URL, callback parameters, request payload, or upstream exception.
+          const path = url.pathname;
+          const area = path.startsWith("/api/auth/") ? "Authentication"
+            : path === "/api/settings" ? "Settings"
+            : path === "/api/listProjectDirectories" ? "Directory listing" : "Workspace";
+          warn(ctx, `${area} request failed HTTP ${res.status}`);
         }
         res.headers.set("X-Content-Type-Options", "nosniff");
         res.headers.set("Referrer-Policy", "no-referrer");

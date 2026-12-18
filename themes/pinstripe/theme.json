@@ -1,0 +1,29 @@
+{
+  "name": "Pinstripe",
+  "scheme": "light",
+  "colors": {
+    "bg": "#dbe2ed",
+    "panel": "#c5ccd4",
+    "surface": "#ffffff",
+    "raised": "#ffffff",
+    "border": "#c8ccd2",
+    "strong": "#a9abad",
+    "text": "#000000",
+    "muted": "#4c566c",
+    "faint": "#6d7a8c",
+    "accent": "#2a74e0",
+    "on-accent": "#ffffff",
+    "user": "#b4e66c",
+    "code": "#f4f6f8",
+    "danger": "#d0201b",
+    "warn": "#b45309",
+    "ok": "#3f9b1a",
+    "shadow": "rgba(0, 0, 0, 0.45)"
+  },
+  "fonts": {
+    "sans": "\"Helvetica Neue\", Helvetica, Arial",
+    "mono": "Menlo, Monaco, ui-monospace, Consolas",
+    "heading": "\"Helvetica Neue\", Helvetica, Arial"
+  },
+  "order": 40
+}

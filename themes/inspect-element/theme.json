@@ -1,0 +1,24 @@
+{
+  "name": "Inspect Element",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#202124",
+    "panel": "#292a2d",
+    "surface": "#2d2e31",
+    "raised": "#35363a",
+    "border": "#3c4043",
+    "strong": "#5f6368",
+    "text": "#e8eaed",
+    "muted": "#bdc1c6",
+    "faint": "#9aa0a6",
+    "accent": "#8ab4f8",
+    "on-accent": "#0a0a0b",
+    "user": "#303134",
+    "code": "#1b1b1d",
+    "danger": "#f28b82",
+    "warn": "#fdd663",
+    "ok": "#81c995",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "order": 32
+}

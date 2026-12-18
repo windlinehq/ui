@@ -1,0 +1,29 @@
+{
+  "name": "Absolutely!",
+  "scheme": "light",
+  "colors": {
+    "bg": "#faf9f5",
+    "panel": "#f3f2ed",
+    "surface": "#ffffff",
+    "raised": "#eae8e1",
+    "border": "#dedcd4",
+    "strong": "#b0aea5",
+    "text": "#181818",
+    "muted": "#5e5d59",
+    "faint": "#716e67",
+    "accent": "#d97757",
+    "on-accent": "#181818",
+    "user": "#efede7",
+    "code": "#f3f2ed",
+    "danger": "#b9442f",
+    "warn": "#a8741a",
+    "ok": "#667a4a",
+    "shadow": "rgba(20, 20, 19, 0.08)"
+  },
+  "fonts": {
+    "sans": "\"Anthropic Sans\", \"Public Sans\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto",
+    "mono": "\"Anthropic Mono\", ui-monospace, SFMono-Regular, \"JetBrains Mono\", Menlo, Consolas",
+    "heading": "\"Anthropic Serif\", Newsreader, serif"
+  },
+  "order": 20
+}

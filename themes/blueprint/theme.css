@@ -1,0 +1,171 @@
+@property --bp-sidebar {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --bp-composer {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
+:root {
+  --r-md: 0px;
+  --r-lg: 0px;
+  --r-xl: 0px;
+}
+body {
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.15) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.15) 1px, transparent 1px),
+    linear-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size:
+    100px 100px,
+    100px 100px,
+    20px 20px,
+    20px 20px;
+  background-attachment: fixed;
+}
+.chat-header {
+  background: none;
+}
+.composer-wrap::before {
+  display: none;
+}
+.messages {
+  -webkit-mask: linear-gradient(transparent, #000 72px, #000 calc(100% - 16px), transparent);
+  mask: linear-gradient(transparent, #000 72px, #000 calc(100% - 16px), transparent);
+  counter-reset: fig detail;
+}
+.sidebar,
+.composer,
+.modal,
+.menu {
+  background: rgba(18, 63, 110, 0.82);
+  border: 1.5px solid rgba(234, 242, 251, 0.85);
+  border-radius: 0;
+  box-shadow: 5px 5px 0 rgba(234, 242, 251, 0.1);
+}
+.sidebar .brand,
+.chat-header .session-title,
+.modal-head h2 {
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+}
+.session-row {
+  border-radius: 0;
+}
+.session-row.open {
+  background: none;
+  outline: 1.5px dashed rgba(234, 242, 251, 0.85);
+  outline-offset: -3px;
+}
+.messages > .msg.assistant {
+  counter-increment: fig;
+}
+.messages > .msg.user {
+  counter-increment: detail;
+}
+.msg.assistant .meta::after {
+  content: "FIG. " counter(fig);
+  letter-spacing: 0.1em;
+  margin-left: 4px;
+}
+.msg.user .meta::before {
+  content: "DETAIL " counter(detail, upper-alpha);
+  letter-spacing: 0.1em;
+  margin-right: 4px;
+}
+.msg.user .bubble {
+  background: none;
+  border: 1.5px dashed rgba(234, 242, 251, 0.85);
+  border-radius: 0;
+}
+.msg .bubble pre,
+.md-table {
+  background: rgba(10, 40, 75, 0.55);
+  border: 1px solid rgba(234, 242, 251, 0.4);
+  border-radius: 0;
+}
+.msg .bubble a {
+  color: #fff;
+  text-decoration-style: dashed;
+}
+.msg .bubble .md-quote {
+  border-left: 1.5px dashed rgba(234, 242, 251, 0.85);
+}
+.sidebar::after {
+  content: "SIDEBAR";
+  order: 1;
+  flex: none;
+  margin: 2px 0 8px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 14px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  background:
+    linear-gradient(90deg, currentColor calc(50% - 34px), transparent 0 calc(50% + 34px), currentColor 0)
+    center / 100% 1px no-repeat,
+    linear-gradient(currentColor 0 0) left center / 1px 11px no-repeat,
+    linear-gradient(currentColor 0 0) right center / 1px 11px no-repeat;
+}
+.sidebar-foot {
+  order: 2;
+}
+.composer-wrap {
+  container-type: inline-size;
+}
+.composer::before {
+  content: "COMPOSER";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 10px);
+  text-align: center;
+  font-size: 12px;
+  line-height: 14px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  background:
+    linear-gradient(90deg, currentColor calc(50% - 40px), transparent 0 calc(50% + 40px), currentColor 0)
+    center / 100% 1px no-repeat,
+    linear-gradient(currentColor 0 0) left center / 1px 11px no-repeat,
+    linear-gradient(currentColor 0 0) right center / 1px 11px no-repeat;
+}
+@supports (z-index: calc(1px / 1px)) {
+  .sidebar {
+    --bp-sidebar: calc(var(--sb-w) / 1px);
+  }
+  .sidebar::after {
+    counter-reset: bp var(--bp-sidebar);
+    content: counter(bp) " PX";
+  }
+  .composer {
+    --bp-composer: calc(min(100cqw - 32px, 812px) / 1px);
+  }
+  .composer::before {
+    counter-reset: bp var(--bp-composer);
+    content: counter(bp) " PX";
+  }
+}
+body::after {
+  content: "PROJECT    VALET\A DRAWN BY   VALET\A SCALE      1 : 1\A SHEET      1 OF 1";
+  white-space: pre;
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 30;
+  padding: 8px 12px;
+  border: 1.5px solid rgba(234, 242, 251, 0.85);
+  background: rgba(18, 63, 110, 0.92);
+  font: 12px / 1.6 var(--font);
+  letter-spacing: 0.08em;
+  pointer-events: none;
+}
+@media (max-width: 1439px) {
+  body::after {
+    display: none;
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "name": "Mono",
+  "scheme": "dark",
+  "modes": {
+    "light": {
+      "bg": "#ffffff",
+      "panel": "#f4f4f4",
+      "surface": "#ffffff",
+      "raised": "#ffffff",
+      "border": "#e6e6e6",
+      "strong": "#cfcfcf",
+      "text": "#161616",
+      "muted": "#555555",
+      "faint": "#666666",
+      "accent": "#161616",
+      "on-accent": "#ffffff",
+      "user": "#f4f4f4",
+      "code": "#f4f4f4",
+      "danger": "#b3261e",
+      "warn": "#b45309",
+      "ok": "#16a34a",
+      "shadow": "rgba(0, 0, 0, 0.22)"
+    },
+    "dark": {
+      "bg": "#171717",
+      "panel": "#0f0f0f",
+      "surface": "#171717",
+      "raised": "#1e1e1e",
+      "border": "#262626",
+      "strong": "#3a3a3a",
+      "text": "#ececec",
+      "muted": "#a6a6a6",
+      "faint": "#9a9a9a",
+      "accent": "#ececec",
+      "on-accent": "#121212",
+      "user": "#242424",
+      "code": "#131313",
+      "danger": "#f2867e",
+      "warn": "#fbbf24",
+      "ok": "#4ade80",
+      "shadow": "rgba(0, 0, 0, 0.7)"
+    }
+  },
+  "order": 0
+}

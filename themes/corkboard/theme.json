@@ -1,0 +1,29 @@
+{
+  "name": "Corkboard",
+  "scheme": "light",
+  "colors": {
+    "bg": "#b98b5a",
+    "panel": "#e9c98a",
+    "surface": "#fdfbf4",
+    "raised": "#f3e3bd",
+    "border": "#cdb184",
+    "strong": "#a88a5e",
+    "text": "#2b2118",
+    "muted": "#5a4632",
+    "faint": "#7d6248",
+    "accent": "#d7263d",
+    "on-accent": "#ffffff",
+    "user": "#fff59d",
+    "code": "#f3efe2",
+    "danger": "#dc2626",
+    "warn": "#b45309",
+    "ok": "#16a34a",
+    "shadow": "rgba(15, 15, 20, 0.08)"
+  },
+  "fonts": {
+    "sans": "\"Public Sans\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto",
+    "mono": "ui-monospace, SFMono-Regular, \"JetBrains Mono\", Menlo, Consolas",
+    "heading": "Caveat, cursive"
+  },
+  "order": 30
+}

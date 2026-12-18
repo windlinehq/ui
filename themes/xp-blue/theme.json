@@ -1,0 +1,29 @@
+{
+  "name": "XP Blue",
+  "scheme": "light",
+  "colors": {
+    "bg": "#ffffff",
+    "panel": "#d6dff7",
+    "surface": "#ffffff",
+    "raised": "#ffffff",
+    "border": "#d6d2c2",
+    "strong": "#7f9db9",
+    "text": "#000000",
+    "muted": "#4d4d4d",
+    "faint": "#6d6d6d",
+    "accent": "#316ac5",
+    "on-accent": "#ffffff",
+    "user": "#dbe6fb",
+    "code": "#f4f3ee",
+    "danger": "#c22b00",
+    "warn": "#b45309",
+    "ok": "#2f8f2f",
+    "shadow": "rgba(0, 0, 40, 0.35)"
+  },
+  "fonts": {
+    "sans": "Tahoma, Verdana, \"Segoe UI\"",
+    "mono": "\"Lucida Console\", Consolas, ui-monospace, Menlo",
+    "heading": "\"Trebuchet MS\", Tahoma"
+  },
+  "order": 39
+}

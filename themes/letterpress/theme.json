@@ -1,0 +1,29 @@
+{
+  "name": "Letterpress",
+  "scheme": "light",
+  "colors": {
+    "bg": "#f3ede1",
+    "panel": "#ede7db",
+    "surface": "#f8f4ea",
+    "raised": "#e5dfd3",
+    "border": "#dbd5ca",
+    "strong": "#c1bbb1",
+    "text": "#2a2420",
+    "muted": "#62574c",
+    "faint": "#9a8e7e",
+    "accent": "#a3341f",
+    "on-accent": "#f8f4ea",
+    "user": "#e8d3c6",
+    "code": "#ebe5d9",
+    "danger": "#dc2626",
+    "warn": "#b45309",
+    "ok": "#16a34a",
+    "shadow": "rgba(15, 15, 20, 0.08)"
+  },
+  "fonts": {
+    "sans": "Newsreader, serif",
+    "mono": "ui-monospace, SFMono-Regular, \"JetBrains Mono\", Menlo, Consolas",
+    "heading": "\"Bodoni Moda\", serif"
+  },
+  "order": 27
+}

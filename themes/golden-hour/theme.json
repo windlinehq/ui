@@ -1,0 +1,29 @@
+{
+  "name": "Golden Hour",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#1b1530",
+    "panel": "#241e37",
+    "surface": "#29223b",
+    "raised": "#322b42",
+    "border": "#3b344a",
+    "strong": "#564f60",
+    "text": "#fff4e8",
+    "muted": "#ead2bf",
+    "faint": "#b9a2b4",
+    "accent": "#ffb86b",
+    "on-accent": "#0a0a0b",
+    "user": "#49363c",
+    "code": "#120e1f",
+    "danger": "#f87171",
+    "warn": "#fbbf24",
+    "ok": "#4ade80",
+    "shadow": "rgba(0, 0, 0, 0.5)"
+  },
+  "fonts": {
+    "sans": "\"Public Sans\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto",
+    "mono": "ui-monospace, SFMono-Regular, \"JetBrains Mono\", Menlo, Consolas",
+    "heading": "\"Bodoni Moda\", serif"
+  },
+  "order": 31
+}
