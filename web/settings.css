@@ -1,23 +1,48 @@
-/* Provider-defined settings extend the prototype's line based settings rows. */
+/* Provider settings, grouped controls and the floating save bar. */
 .settings-message { margin: 14px 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .settings-error, .settings-issues, .settings-issue { color: var(--danger); }
-.settings-state { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 42px; padding: 6px 0; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
-.settings-state .grow { flex: 1; }
-.settings-state .btn { min-height: 30px; }
+.settings-scroll {
+  --save-space: calc(92px + env(safe-area-inset-bottom, 0px));
+  scroll-padding-bottom: var(--save-space);
+}
+.settings-scroll > .page { padding-bottom: var(--save-space); }
+.settings-save-bar {
+  position: absolute;
+  z-index: 2;
+  inset-inline: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  margin-inline: auto;
+  max-width: 632px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 7px 7px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--raised);
+  box-shadow: var(--shadow);
+}
+.settings-save-status { flex: 1; min-width: 0; display: grid; color: var(--muted); font-size: 13px; line-height: 1.35; }
+.settings-save-bar .btn { border-radius: 999px; }
+.settings-save-bar .quiet { color: var(--muted); }
 .settings-conflict { color: var(--danger); }
 .settings-issues { padding: 7px 10px; border-left: 2px solid var(--danger); margin: 10px 0; font-size: 12.5px; }
 .settings-issues p { margin: 3px 0; }
-.settings-description { margin: 0 0 8px; color: var(--faint); font-size: 12.5px; }
-.settings-group { margin-top: 26px; }
+.settings-description { margin: -4px 2px 10px; color: var(--faint); font-size: 12.5px; }
 .settings-group > .settings-group { margin-top: 20px; }
-.settings-input { align-items: stretch; gap: 6px; }
-.settings-input-label { display: block; font-size: 13.5px; font-weight: 500; }
+.settings-group > .settings-group > h3 { color: var(--muted); font-size: 14px; }
+.settings-input:not(.stack) { flex-wrap: wrap; }
+.settings-input:not(.stack) > .settings-issue { flex-basis: 100%; }
+.settings-input-label { display: block; font-size: 13.5px; font-weight: 550; }
+.settings-input:not(.stack) > .settings-control-line { max-width: 52%; }
+.settings-input:not(.stack) > .settings-control-line > select { width: 176px; }
+.settings-input .txt > :is(.settings-input-meta, .settings-details, .settings-disabled) { margin-top: 4px; }
 .settings-control-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .settings-control-line > :first-child { min-width: 0; }
 .settings-input input:not([type=checkbox]), .settings-input textarea, .settings-input select,
 .settings-field input:not([type=checkbox]), .settings-field textarea, .settings-field select {
   max-width: 100%; min-height: 32px; padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-control);
-  background: var(--raised); color: var(--text); font: 13px/1.4 var(--sans); color-scheme: light dark;
+  background: var(--raised); color: var(--text); font: 13px/1.4 var(--font); color-scheme: light dark;
 }
 .settings-input input[type=text], .settings-input input[type=password], .settings-input textarea,
 .settings-field input[type=text], .settings-field textarea { width: min(100%, 420px); }
@@ -26,13 +51,17 @@
 .settings-input :is(input, textarea, select):focus-visible, .settings-field :is(input, textarea, select):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .settings-input :is(input, textarea, select)[aria-invalid=true], .settings-field :is(input, textarea, select)[aria-invalid=true] { border-color: var(--danger); }
 .settings-input :is(input, textarea, select):disabled, .settings-field :is(input, textarea, select):disabled { opacity: .55; }
-.settings-number-wrap { display: inline-flex; align-items: center; gap: 2px; }
-.settings-number-wrap input[type=number] { width: min(180px, 42vw); text-align: right; font-variant-numeric: tabular-nums; }
+.settings-number-wrap { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.settings-number-wrap input[type=number] { width: 116px; max-width: 100%; text-align: right; font-variant-numeric: tabular-nums; }
 .settings-switch { margin-left: auto; }
 .settings-input-meta { display: flex; gap: 10px; flex-wrap: wrap; color: var(--faint); font-size: 11.5px; }
 .settings-input-meta > span + span { padding-left: 10px; border-left: 1px solid var(--line); }
 .settings-secret-state { color: var(--faint); font-size: 12px; white-space: nowrap; }
-.settings-object { display: grid; gap: 10px; width: 100%; }
+.settings-object { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; width: 100%; }
+.settings-field .settings-control-line > :is(select, input:not([type=checkbox])) { width: 100%; }
+.settings-field:has(> .settings-control-line > .settings-switch) { grid-template-columns: 1fr auto; align-items: center; }
+.settings-field:has(> .settings-control-line > .settings-switch) > .settings-control-line { grid-column: 2; grid-row: 1; }
+.settings-field:has(> .settings-control-line > :is(.settings-object, .settings-list)) { grid-column: 1 / -1; }
 .settings-field { display: grid; gap: 5px; min-width: 0; }
 .settings-field > label { font-size: 12.5px; font-weight: 500; }
 .settings-field-label { font-size: 12.5px; font-weight: 500; }
@@ -68,14 +97,11 @@
 .settings-action > .settings-disabled { flex-basis: 100%; margin-top: -8px; }
 
 @media (max-width: 720px) {
-  .settings-state { align-items: flex-start; }
-  .settings-state .grow { flex-basis: 100%; height: 0; }
-  .settings-input .settings-control-line { align-items: flex-start; flex-wrap: wrap; }
-  .settings-input .settings-secret-state { align-self: center; }
-  .settings-input .settings-field .settings-control-line { flex-wrap: nowrap; align-items: center; }
-  .settings-field .settings-control-line > select { flex: 1; }
+  .settings-save-bar { inset-inline: 12px; bottom: max(12px, env(safe-area-inset-bottom, 0px)); gap: 2px; padding: 5px 5px 5px 15px; }
+  .settings-save-bar .btn { height: 40px; padding-inline: 10px; }
+  .settings-save-status { font-size: 12px; }
+  .settings-input.stack > .settings-control-line { flex-wrap: wrap; }
   .page .page-h { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .page .page-h + .sect { margin-top: 0; }
   .settings-display > .lab { flex-basis: 100%; }
   .settings-display-value { flex-basis: 100%; }
   .settings-action { flex-wrap: wrap; gap: 8px; }
@@ -117,21 +143,52 @@
 }
 .auth .sel select { background-image: none; padding-right: 36px; }
 
-/* Settings pages read as a page title followed by clearly separated groups. */
-.page > .page-h { margin: 4px 0 22px; padding: 3px 0 14px; border-bottom: 1px solid var(--line); }
-.page > .sect { margin-top: 26px; }
-.page > .page-h + .sect { margin-top: 0; }
-.page > .sect > :is(h2, h3) {
-  margin: 0 0 9px;
-  color: var(--text);
-  font-size: 17px;
-  line-height: 1.35;
-  font-weight: 600;
-  letter-spacing: -.01em;
+/* Stack controls according to the available pane width, including a narrow desktop pane. */
+@container (max-width: 500px) {
+  .settings-object { grid-template-columns: minmax(0, 1fr); }
+  .settings-input:not(.stack):not(:has(.settings-switch)), .srow-set:has(> select) {
+    flex-direction: column; align-items: stretch; gap: 9px;
+  }
+  .settings-input:not(.stack) > .settings-control-line { max-width: 100%; }
+  .settings-input:not(.stack) > .settings-control-line > select, .srow-set > select { width: 100%; }
+  .settings-number-wrap { width: 100%; }
+  .settings-number-wrap input[type=number] { flex: 1; min-width: 0; text-align: left; }
 }
-.settings-group > h3 { padding-bottom: 2px; }
-.settings-group > .settings-group > h3 { font-size: 13.5px; }
 
 @media (max-width: 720px), (max-height: 600px) {
   :where(.app, body > .dialog, .pal-filters) select:not([multiple]) { min-height: 44px; font-size: 16px; }
 }
+
+/* Theme gallery in Appearance settings */
+.theme-gallery-sec { margin-top: 24px; }
+.theme-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.theme-head h2 { margin: 0; font-size: 13px; font-weight: 550; color: var(--muted); }
+.theme-head-acts { display: flex; align-items: center; gap: 4px; }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 6px; }
+.theme-card {
+  position: relative; display: flex; align-items: center; height: 36px; border: 1px solid var(--line); border-radius: var(--r-small);
+  background: var(--raised); transition: border-color var(--dur-micro) ease, background-color var(--dur-micro) ease;
+}
+.theme-card:hover { border-color: var(--line-strong); background: var(--hover); }
+.theme-card[data-active="true"] { border-color: var(--solid); box-shadow: 0 0 0 1px var(--solid); }
+.theme-pick {
+  flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 8px; padding: 0 8px;
+  border: 0; background: none; color: var(--text); text-align: left; cursor: pointer;
+}
+.theme-swatches { display: flex; gap: 2px; flex: none; padding: 2px; border-radius: 5px; border: 1px solid var(--line); }
+.theme-swatches i { display: block; width: 8px; height: 12px; border-radius: 2px; }
+.theme-name { font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.theme-card-acts {
+  position: absolute; right: 3px; top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; gap: 1px; padding-left: 6px; border-radius: var(--r-small);
+  background: linear-gradient(90deg, transparent, var(--raised) 10px);
+  opacity: 0; pointer-events: none; transition: opacity var(--dur-micro) ease;
+}
+.theme-card:hover .theme-card-acts,
+.theme-card:focus-within .theme-card-acts { opacity: 1; pointer-events: auto; }
+.theme-card[data-fav="true"] .theme-card-acts { opacity: 1; pointer-events: auto; background: none; }
+.theme-card[data-fav="true"]:not(:hover):not(:focus-within) .theme-card-acts > :not(.theme-star) { display: none; }
+.theme-star[aria-pressed="true"] { color: var(--solid); }
+.theme-star[aria-pressed="true"] svg { fill: currentColor; }
+.theme-color-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 10px; margin-top: 12px; }
+.theme-color-row input[type="color"] { width: 100%; height: 34px; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--r-small); background: var(--raised); }

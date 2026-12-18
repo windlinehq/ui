@@ -81,6 +81,16 @@ describe("settings proxy", () => {
     ).rejects.toThrow("unavailable");
   });
 
+  test("reports uncertain saves without logging the patch or provider error", async () => {
+    const result = { ok: false, code: "OUTCOME_UNKNOWN", message: "sensitive provider error" };
+    const { context } = contextFor({ call: () => result });
+    const logs: string[] = [];
+    expect(await settings({ ...context, log: line => logs.push(line) }, "windline-user-token", {
+      provider: "windline-agent", method: "save", input: { value: "private" },
+    })).toEqual(result);
+    expect(logs).toEqual(["Settings save failed for windline-agent code=OUTCOME_UNKNOWN"]);
+  });
+
   test("returns a JSON-safe acknowledgement for close", async () => {
     const { context, calls } = contextFor({ call: () => undefined });
     expect(
@@ -266,8 +276,8 @@ test("provider schemas render recursive inputs and every display kind", async ()
   });
   runInContext(source, sandbox);
   await runInContext("Settings.init()", sandbox);
-  expect(runInContext('settingsRecords.get("windline-agent").snapshot', sandbox)).toBeNull();
-  await runInContext('settingsRefresh(settingsRecords.get("windline-agent"))', sandbox);
+  await runInContext('settingsRecords.get("windline-agent").refreshing', sandbox);
+  expect(runInContext('settingsRecords.get("windline-agent").snapshot', sandbox)).toBe(snapshot);
   runInContext('settingsWritePath({}, ["__proto__", "leak"], "unsafe")', sandbox);
   expect(runInContext("({}).leak", sandbox)).toBeUndefined();
   runInContext('settingsDeletePath({}, ["constructor", "prototype", "toString"])', sandbox);
@@ -297,6 +307,24 @@ test("provider schemas render recursive inputs and every display kind", async ()
   ])
     expect(html).toContain(feature);
   expect(html).not.toContain('value="secret-value"');
+  expect(html).not.toMatch(/Applies now|Save to apply|settings-save-bar|data-settings-(field-)?clear/);
+  expect(html).toContain('class="settings-panel"');
+  expect(html).not.toContain('<div class="settings-input-meta"></div>');
+
+  const staged = runInContext(`
+    Object.assign(settingsRecords.get("windline-agent").snapshot, {
+      dirty: ["text", "multiline"], conflicts: ["text"], restartPending: true,
+    });
+    mainSettings({ page: SETTINGS_NAV[0].items.find(item => item.provider).id });
+  `, sandbox) as string;
+  expect(staged).not.toMatch(/data-settings-(field-)?clear|settings-dirty/);
+  expect(staged).toContain("2 unsaved changes");
+  expect(staged).toContain("1 conflict");
+  expect(staged).toContain("Changed elsewhere");
+  expect(staged).toContain("Restart required");
+  expect(staged).toContain('data-settings-op="discard"');
+  expect(staged).toContain('data-settings-op="save"');
+  expect(staged.indexOf("settings-save-bar")).toBeGreaterThan(staged.indexOf('data-settings-action="reset"'));
 });
 
 test("local settings sections expose their next-level heading and keep selects labeled", () => {

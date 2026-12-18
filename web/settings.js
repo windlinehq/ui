@@ -1,9 +1,12 @@
 /* Classic script loaded before app.js. Provider settings remain provider-owned. */
 var DEFAULT_SETTINGS = {
   theme: "System",
+  themePack: "mono",
   timeFormat: "12-hour",
+  sidebarLayout: "One-line",
   enterSends: true,
   hideWork: true,
+  showTokenUsage: false,
   reduceMotion: false,
 };
 
@@ -13,11 +16,17 @@ var NAV_MAP = new Map();
 const settingsLocalPages = {
   chat: {
     name: "Chat",
-    sections: [{ title: "Conversation", rows: [
-      { key: "hideWork", type: "toggle", label: "Collapse the agent's work", help: "Show each reply's steps as one line until you open it." },
-      { key: "timeFormat", type: "select", label: "Time format", options: ["12-hour", "24-hour"] },
-      { key: "enterSends", type: "toggle", label: "Send with Enter", help: "Shift+Enter starts a new line." },
-    ] }],
+    sections: [
+      { title: "Conversation", rows: [
+        { key: "hideWork", type: "toggle", label: "Collapse the agent's work", help: "Show each reply's steps as one line until you open it." },
+        { key: "showTokenUsage", type: "toggle", label: "Show token usage", help: "Show token counts below the model name on each reply." },
+        { key: "timeFormat", type: "select", label: "Time format", options: ["12-hour", "24-hour"] },
+        { key: "enterSends", type: "toggle", label: "Send with Enter", help: "Shift+Enter starts a new line." },
+      ] },
+      { title: "Sidebar", rows: [
+        { key: "sidebarLayout", type: "segmented", label: "Session rows", help: "Show each session's time or status beside the title or on a second line.", options: ["One-line", "Two-line"] },
+      ] },
+    ],
   },
   appearance: {
     name: "Appearance",
@@ -113,13 +122,34 @@ function mainSettings(r) {
   const head = phone()
     ? `<header class="bar">${back}<h1>${settingsEscape(item.name)}</h1></header>`
     : bar(`<h1><a class="crumb" href="#/settings" style="text-decoration:none">Settings</a><span class="crumb-sep">/</span>${crumbButton}</h1>`);
-  return `${head}<div class="scroll fade" id="scroll" data-k="scroll:settings:${settingsEscape(item.id)}" data-fx="swap"><div class="page">${settingsPage(item)}</div></div>`;
+  const record = item.provider && settingsRecords.get(item.provider);
+  const scrollAttrs = record ? 'class="scroll fade settings-scroll" tabindex="-1"' : 'class="scroll fade"';
+  return `${head}<div ${scrollAttrs} id="scroll" data-k="scroll:settings:${settingsEscape(item.id)}" data-fx="swap"><div class="page">${settingsPage(item)}</div></div>${settingsSaveBar(record)}`;
+}
+
+// Keep the bar outside the masked scroller so staging an edit never moves the form.
+function settingsSaveBar(record) {
+  const snapshot = record?.snapshot;
+  const dirty = snapshot?.dirty?.length;
+  if (!dirty) return "";
+  const conflicts = snapshot.conflicts?.length;
+  const provider = settingsEscape(record.provider);
+  const disabled = record.busy ? "disabled" : "";
+  return `<div class="settings-save-bar" data-k="save-bar:${provider}" data-fx="rise">
+    <div class="settings-save-status" role="status">
+      <span>${dirty} unsaved ${dirty === 1 ? "change" : "changes"}</span>
+      ${conflicts ? `<span class="settings-conflict">${conflicts} conflict${conflicts === 1 ? "" : "s"}</span>` : ""}
+    </div>
+    <button type="button" class="btn quiet" data-settings-op="discard" data-settings-provider="${provider}" ${disabled}>Discard</button>
+    <button type="button" class="btn solid" data-settings-op="save" data-settings-provider="${provider}" ${disabled}>Save changes</button>
+  </div>`;
 }
 
 function settingsPage(item) {
   const local = settingsLocalPages[item.id];
   if (local) {
-    return (settingsInitError ? `<p class="settings-message settings-error" role="alert">${settingsEscape(settingsInitError)}</p>` : "") + local.sections.map((sectionData, index) => section(sectionData, index)).join("");
+    const extra = item.id === "appearance" && window.WindlineThemes ? window.WindlineThemes.renderGallery(state.settings.themePack || "mono", typeof theme === "function" ? theme() : "dark") : "";
+    return (settingsInitError ? `<p class="settings-message settings-error" role="alert">${settingsEscape(settingsInitError)}</p>` : "") + local.sections.map((sectionData, index) => section(sectionData, index)).join("") + extra;
   }
   const record = item.provider ? settingsRecords.get(item.provider) : null;
   const header = `<div class="page-h"><h2>${settingsEscape(item.name)}</h2><span class="plugin">${settingsEscape(item.provider || "")}</span><span class="grow"></span></div>`;
@@ -128,25 +158,21 @@ function settingsPage(item) {
     return header + `<p class="settings-message" role="status">${settingsEscape(record.error || "Loading settings…")}</p>` + (record.error ? settingsRetry(record) : "");
   }
   const snapshot = record.snapshot;
-  const dirty = Array.isArray(snapshot.dirty) ? snapshot.dirty.length : 0;
   const issues = Array.isArray(snapshot.issues) ? snapshot.issues : [];
   const summary = record.error ? `<p class="settings-message settings-error" role="alert">${settingsEscape(record.error)}</p>` + settingsRetry(record) : "";
-  const stateLine = dirty || snapshot.restartPending
-    ? `<div class="settings-state" role="status">${dirty ? `<span>${dirty} unsaved ${dirty === 1 ? "change" : "changes"}</span>` : ""}${snapshot.restartPending ? `<span>Restart required</span>` : ""}${snapshot.conflicts?.length ? `<span class="settings-conflict">${snapshot.conflicts.length} conflict${snapshot.conflicts.length === 1 ? "" : "s"}</span>` : ""}
-        ${dirty ? `<span class="grow"></span><button type="button" class="btn quiet" data-settings-op="discard" data-settings-provider="${settingsEscape(record.provider)}">Discard</button><button type="button" class="btn" data-settings-op="save" data-settings-provider="${settingsEscape(record.provider)}" ${record.busy ? "disabled" : ""}>Save changes</button>` : ""}</div>`
-    : "";
+  const restart = snapshot.restartPending ? `<p class="settings-message" role="status">Restart required</p>` : "";
   const unassociatedIssues = issues.filter((issue) => !settingsIssueIsMapped(record, issue));
   const issueList = unassociatedIssues.length ? `<div class="settings-issues" role="alert">${unassociatedIssues.map((issue) => `<p>${settingsEscape(issue.message)}</p>`).join("")}</div>` : "";
   const body = modelRows(snapshot.items || [], record, issues);
   const empty = body ? "" : `<p class="settings-message">This provider has no settings to show.</p>`;
-  return header + summary + stateLine + issueList + body + (record.busy ? `<p class="settings-message" role="status">Saving…</p>` : "") + empty;
+  return header + summary + issueList + body + empty + restart;
 }
 
 function section(sectionData, index = 0) {
   const rows = (sectionData.rows || []).map(setRow).join("");
   const titleId = sectionData.title ? `settings-section-${index}` : "";
   const title = sectionData.title ? `<h2 id="${titleId}">${settingsEscape(sectionData.title)}</h2>` : "";
-  return `<section class="sect" data-k="sec:${index}" data-fx="fold" ${titleId ? `aria-labelledby="${titleId}"` : ""}>${title}${rows}</section>`;
+  return `<section class="sect" data-k="sec:${index}" data-fx="fold" ${titleId ? `aria-labelledby="${titleId}"` : ""}>${title}<div class="settings-panel">${rows}</div></section>`;
 }
 
 function setRow(row) {
@@ -169,7 +195,19 @@ function setRow(row) {
 }
 
 function modelRows(items, record, issues) {
-  return (items || []).map((item) => renderSettingsItem(item, record, issues)).join("");
+  // A group owns its heading. Adjacent rows share one panel, including
+  // providers that return rows directly or mix them with nested groups.
+  let html = "";
+  let rows = "";
+  for (const item of items || []) {
+    const content = renderSettingsItem(item, record, issues);
+    if (item?.kind === "group") {
+      if (rows) html += `<div class="settings-panel">${rows}</div>`;
+      rows = "";
+      html += content;
+    } else rows += content;
+  }
+  return html + (rows ? `<div class="settings-panel">${rows}</div>` : "");
 }
 
 function renderSettingsItem(item, record, issues) {
@@ -218,7 +256,6 @@ function renderSettingsInput(item, record, issues) {
   const id = `settings-${settingsHash(`${record.provider}/${item.id}`)}`;
   const inputIssues = (issues || []).filter((entry) => entry.inputId === item.id);
   const issue = settingsIssueAt(inputIssues, []);
-  const dirty = record.snapshot?.dirty?.includes(item.id);
   const conflicted = record.snapshot?.conflicts?.includes(item.id);
   const disabled = !!item.disabled || record.busy;
   const descId = `${id}-description`;
@@ -226,28 +263,34 @@ function renderSettingsInput(item, record, issues) {
   const described = [item.description ? descId : "", issueId].filter(Boolean).join(" ");
   const attrs = `data-settings-input="${settingsEscape(item.id)}" data-settings-provider="${settingsEscape(record.provider)}" data-settings-path="[]"`;
   const container = item.type === "object" || item.type === "list";
+  const title = settingsEscape(item.label) + (item.required ? '<span aria-hidden="true">*</span>' : "");
   const label = container
-    ? `<div class="settings-input-label" id="${id}-label">${settingsEscape(item.label)}${item.required ? `<span aria-hidden="true">*</span>` : ""}</div>`
-    : `<label class="settings-input-label" id="${id}-label" for="${id}">${settingsEscape(item.label)}${item.required ? `<span aria-hidden="true">*</span>` : ""}</label>`;
+    ? `<div class="settings-input-label" id="${id}-label">${title}</div>`
+    : `<label class="settings-input-label" id="${id}-label" for="${id}">${title}</label>`;
   const help = item.description ? `<div class="help" id="${descId}">${settingsEscape(item.description)}</div>` : "";
   const sub = item.disabledReason ? `<div class="settings-disabled">${settingsEscape(item.disabledReason)}</div>` : "";
-  const metadata = `<div class="settings-input-meta">${item.mode === "live" ? `<span>Applies now</span>` : `<span>Save to apply</span>`}${item.advanced ? `<span>Advanced</span>` : ""}${item.requiresRestart ? `<span>Restart required</span>` : ""}${dirty ? `<span>Unsaved</span>` : ""}${conflicted ? `<span class="settings-conflict">Changed elsewhere</span>` : ""}</div>${item.details ? `<details class="settings-details"><summary>Details</summary><p>${settingsEscape(item.details)}</p></details>` : ""}`;
+  const flags = [
+    item.advanced && "<span>Advanced</span>",
+    item.requiresRestart && "<span>Restart required</span>",
+    conflicted && '<span class="settings-conflict">Changed elsewhere</span>',
+  ].filter(Boolean).join("");
+  const metadata = (flags ? `<div class="settings-input-meta">${flags}</div>` : "")
+    + (item.details ? `<details class="settings-details"><summary>Details</summary><p>${settingsEscape(item.details)}</p></details>` : "");
 
-  if (item.type === "secret") {
-    const clear = item.isSet && !item.required
-      ? `<button type="button" class="btn quiet sm" data-settings-clear="${settingsEscape(item.id)}" data-settings-provider="${settingsEscape(record.provider)}" ${disabled ? "disabled" : ""}>${item.pending === "clear" ? "Clear on save" : "Clear"}</button>`
-      : "";
-    const pending = item.pending === "replace" ? "Replacement pending" : item.pending === "clear" ? "Removal pending" : item.isSet ? "Secret is set" : "No secret set";
-    return `<div class="srow-set stack settings-input" data-setting-id="${settingsEscape(item.id)}">${label}${help}<div class="settings-control-line"><input id="${id}" type="password" autocomplete="new-password" placeholder="${item.isSet ? "Enter a replacement" : "Enter a secret"}" ${attrs} data-settings-secret="true" ${disabled ? "disabled" : ""} ${described ? `aria-describedby="${settingsEscape(described)}"` : ""} ${issue ? 'aria-invalid="true"' : ""}><span class="settings-secret-state">${pending}</span>${clear}</div>${sub}${issue ? `<p class="settings-issue" id="${issueId}">${settingsEscape(issue.message)}</p>` : ""}${metadata}</div>`;
-  }
-
+  const stacked = container || ["secret", "multiline", "multiselect", "path"].includes(item.type);
   const current = Object.hasOwn(item, "value") ? item.value : item.default;
-  const control = renderValueSpec(item, current, record, item, [], id, described, disabled, inputIssues);
-  const clear = !item.required && Object.hasOwn(item, "value")
-    ? `<button type="button" class="btn quiet sm" data-settings-clear="${settingsEscape(item.id)}" data-settings-provider="${settingsEscape(record.provider)}" ${disabled ? "disabled" : ""}>Clear value</button>`
-    : "";
-  const issueText = issue ? settingsIssueMarkup(issue, issueId) : "";
-  return `<div class="srow-set stack settings-input" data-setting-id="${settingsEscape(item.id)}">${label}${help}<div class="settings-control-line">${control}${clear}</div>${sub}${issueText}${metadata}</div>`;
+  let control;
+  if (item.type === "secret") {
+    const pending = item.pending === "replace" ? "Replacement pending" : item.pending === "clear" ? "Removal pending" : item.isSet ? "Secret is set" : "No secret set";
+    control = `<input id="${id}" type="password" autocomplete="new-password" placeholder="${item.isSet ? "Enter a replacement" : "Enter a secret"}" ${attrs} data-settings-secret="true" ${disabled ? "disabled" : ""} ${described ? `aria-describedby="${settingsEscape(described)}"` : ""} ${issue ? 'aria-invalid="true"' : ""}><span class="settings-secret-state">${pending}</span>`;
+  } else {
+    control = renderValueSpec(item, current, record, item, [], id, described, disabled, inputIssues);
+  }
+  return `<div class="srow-set settings-input${stacked ? " stack" : ""}" data-setting-id="${settingsEscape(item.id)}">
+    <div class="txt">${label}${help}${sub}${metadata}</div>
+    <div class="settings-control-line">${control}</div>
+    ${issue ? settingsIssueMarkup(issue, issueId) : ""}
+  </div>`;
 }
 
 function settingsIssueAt(issues, path) {
@@ -296,11 +339,8 @@ function renderValueSpec(spec, value, record, input, path, id, described, disabl
       const fieldLabel = fieldContainer
         ? `<div class="settings-field-label" id="${fieldId}-label">${settingsEscape(field.label)}${field.required ? `<span aria-hidden="true">*</span>` : ""}</div>`
         : `<label id="${fieldId}-label" for="${fieldId}">${settingsEscape(field.label)}${field.required ? `<span aria-hidden="true">*</span>` : ""}</label>`;
-      const clearField = !field.required && Object.hasOwn(objectValue, field.id)
-        ? `<button type="button" class="btn quiet sm" data-settings-field-clear="${settingsEscape(input.id)}" data-settings-provider="${settingsEscape(record.provider)}" data-settings-path="${settingsEscape(encodeURIComponent(JSON.stringify(fieldPath)))}" ${disabled ? "disabled" : ""}>Clear</button>`
-        : "";
       const fieldDescriptions = [field.description ? `${fieldId}-help` : "", fieldIssueId].filter(Boolean).join(" ");
-      return `<div class="settings-field">${fieldLabel}${fieldHelp}<div class="settings-control-line">${renderValueSpec(field, fieldValue, record, input, fieldPath, fieldId, fieldDescriptions, disabled, issues)}${clearField}</div>${settingsIssueMarkup(fieldIssue, fieldIssueId)}</div>`;
+      return `<div class="settings-field">${fieldLabel}${fieldHelp}<div class="settings-control-line">${renderValueSpec(field, fieldValue, record, input, fieldPath, fieldId, fieldDescriptions, disabled, issues)}</div>${settingsIssueMarkup(fieldIssue, fieldIssueId)}</div>`;
     }).join("")}</div>`;
   }
   if (type === "list") {
@@ -357,62 +397,6 @@ function settingsListAddId(record, inputId, path) {
 
 function settingsListRemoveId(record, inputId, path, index) {
   return `settings-list-remove-${settingsHash(`${record.provider}/${inputId}/${JSON.stringify(path)}/${index}`)}`;
-}
-
-function settingsControlId(record, input, path) {
-  let id = `settings-${settingsHash(`${record.provider}/${input.id}`)}`;
-  let spec = input;
-  const prefix = [];
-  for (const part of path) {
-    prefix.push(part);
-    if (spec.type === "object") {
-      id += `-${settingsHash(JSON.stringify(prefix))}`;
-      spec = (spec.fields || []).find((field) => field.id === part) || spec;
-    } else if (spec.type === "list") {
-      id += `-${part}`;
-      spec = spec.items;
-    }
-  }
-  return id;
-}
-
-function settingsInputFocusTarget(record, input) {
-  const rootValue = Object.hasOwn(input, "value") ? input.value : input.default;
-  const find = (spec, value, path) => {
-    if (spec.type === "object") {
-      for (const field of spec.fields || []) {
-        if (field.disabled) continue;
-        return find(field, settingsIsRecord(value) ? value[field.id] : undefined, [...path, field.id]);
-      }
-      return null;
-    }
-    if (spec.type === "list") {
-      if (Array.isArray(value) && value.length) return find(spec.items, value[0], [...path, 0]);
-      return `#${settingsListAddId(record, input.id, path)}`;
-    }
-    return `#${settingsControlId(record, input, path)}`;
-  };
-  return find(input, rootValue, []);
-}
-
-function settingsFirstFocusTarget(record) {
-  let target = null;
-  const visit = (items) => {
-    for (const item of items || []) {
-      if (item.kind === "input" && !item.disabled) {
-        target = settingsInputFocusTarget(record, item);
-        if (target) return;
-      } else if (item.kind === "action" && !item.disabled) {
-        target = `#settings-action-${settingsHash(`${record.provider}/${item.id}`)}`;
-        return;
-      } else if (item.kind === "group") {
-        visit(item.items);
-        if (target) return;
-      }
-    }
-  };
-  visit(record.snapshot?.items);
-  return target;
 }
 
 function settingsSwitch(button) {
@@ -547,9 +531,10 @@ function settingsSync(route) {
   rebuildSettingsNav();
   if (!settingsInitialized || !route || route.view !== "settings") return;
   const item = route.page ? navItem(route.page) : null;
-  const records = item?.provider ? [settingsRecords.get(item.provider)] : [];
-  for (const record of records) {
-    if (record && !record.refreshing && Date.now() - record.lastRefresh > SETTINGS_REFRESH_MS) void settingsRefresh(record);
+  const active = item?.provider ? settingsRecords.get(item.provider) : null;
+  if (active && !active.refreshing && Date.now() - active.lastRefresh > SETTINGS_REFRESH_MS) void settingsRefresh(active);
+  for (const record of settingsRecords.values()) {
+    if (!record.snapshot && !record.refreshing && !record.error) void settingsRefresh(record);
   }
 }
 
@@ -567,6 +552,9 @@ async function settingsInit() {
     }
     settingsInitialized = true;
     rebuildSettingsNav();
+    for (const record of settingsRecords.values()) {
+      if (!record.snapshot && !record.refreshing) void settingsRefresh(record);
+    }
   })().finally(() => { settingsInitPromise = null; });
   return settingsInitPromise;
 }
@@ -760,20 +748,13 @@ function settingsHandleClick(event) {
   }
   if (button.dataset.settingsOp) {
     event.preventDefault(); event.stopPropagation();
+    // The action disappears on success. Keep keyboard focus in this pane
+    // without jumping to the first input or opening the mobile keyboard.
+    if (document.activeElement === button) document.querySelector(".settings-scroll")?.focus({ preventScroll: true });
     void settingsRunOp(record, button.dataset.settingsOp);
   } else if (button.dataset.settingsAction) {
     event.preventDefault(); event.stopPropagation();
     void settingsRunAction(record, button.dataset.settingsAction, button);
-  } else if (button.dataset.settingsClear) {
-    event.preventDefault(); event.stopPropagation();
-    void settingsChange(record, button.dataset.settingsClear, { kind: "clear" });
-  } else if (button.dataset.settingsFieldClear) {
-    event.preventDefault(); event.stopPropagation();
-    let path = [];
-    try { path = JSON.parse(decodeURIComponent(button.dataset.settingsPath || "%5B%5D")); } catch { return; }
-    const input = settingsFindInput(record, button.dataset.settingsFieldClear);
-    if (input) state.restoreFocus = `#${settingsControlId(record, input, path)}`;
-    void settingsChange(record, button.dataset.settingsFieldClear, { kind: "clear-path", path });
   } else if (button.dataset.settingsListAdd) {
     event.preventDefault(); event.stopPropagation();
     const input = settingsFindInput(record, button.dataset.settingsListAdd);
@@ -823,10 +804,7 @@ async function settingsRunOp(record, op) {
       const result = await settingsApi(record.provider, op, { sessionId: snapshot.sessionId, revision: snapshot.revision });
       settingsReceive(record, result);
       if (!result?.ok) record.error = settingsError(result);
-      else {
-        record.error = "";
-        if ((op === "save" || op === "discard") && !result.snapshot?.dirty?.length) state.restoreFocus = settingsFirstFocusTarget(record);
-      }
+      else record.error = "";
       record.lastRefresh = Date.now();
     } catch (error) {
       record.error = `${error instanceof Error ? error.message : "The request could not be confirmed."} Refresh settings before retrying.`;
