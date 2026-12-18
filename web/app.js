@@ -476,7 +476,7 @@ function turnHtml(s, t, i, isLast = false) {
       ${done ? `<div class="reply-meta" data-k="meta" data-fx="rise">
         <span class="model-name">${markFor(ref, "sm")}<span class="nm">${esc(lbl.name)}</span>${lbl.via ? `<span class="sep">·</span><span class="via">${esc(lbl.via)}</span>` : ""}</span>
         <time>${clock(t.endAt || t.at)}</time>
-        ${t.blocks.length ? `<button class="ibtn sm" data-act="copy" data-turn="${i}" aria-label="Copy reply" title="Copy">${icon("copy")}</button>` : ""}
+        ${t.blocks.some(b => b.p) ? `<button class="ibtn sm" data-act="copy" data-turn="${i}" aria-label="Copy reply" title="Copy">${icon("copy")}</button>` : ""}
         ${!s.archived && !isLast && canChange(s) ? `<button class="ibtn sm" data-act="rewind" data-turn="${i}" aria-label="Rewind to here" title="Rewind to here">${icon("history")}</button>` : ""}
         <button class="ibtn sm" data-act="fork" ${canChange(s) ? "" : "disabled"} data-turn="${i}" data-id="${s.id}" aria-label="Fork from here" title="Fork from here">${icon("git-fork")}</button>
       </div>${replyUsage(usage)}` : ""}
@@ -487,6 +487,7 @@ function turnHtml(s, t, i, isLast = false) {
 const parsedBlocks = new WeakMap();
 function blocks(t) {
   return t.blocks.map(b=>{
+    if (b.job) return jobRow(b.job);
     const cached = parsedBlocks.get(b);
     if (cached?.source===b.p) return cached.html;
     const html = Transcript.markdown(b.p);
@@ -494,7 +495,26 @@ function blocks(t) {
     return html;
   }).join("");
 }
-function replyText(t) { return t.blocks.map(b=>b.p).join("\n\n"); }
+function replyText(t) { return t.blocks.map(b=>b.p).filter(Boolean).join("\n\n"); }
+
+function jobRow(job) {
+  const failed = job.exit !== undefined && job.exit !== 0;
+  const outcome = { exited: failed ? "failed" : "finished", timed_out: "timed out", lost: "lost", killed: "killed" }[job.status];
+  const tool = titleCase(job.tool);
+  const tone = job.exit === 0 ? "success" : job.status === "exited" && !failed ? "neutral" : "error";
+  const glyph = tone === "success" ? "circle-check" : tone === "neutral" ? "terminal" : "circle-alert";
+  // The keyed, immutable disclosure keeps its native open state during streaming.
+  return `<details class="job-event" data-k="job:${esc(job.messageId)}" data-sig="${esc(job.messageId)}:${state.settings.timeFormat}" data-tone="${tone}">
+    <summary>
+      ${icon(glyph, "outcome")}<span class="job-label">${esc(tool)} job ${outcome}</span>
+      ${job.exit !== undefined ? `<span class="job-exit">exit ${esc(job.exit)}</span>` : ""}
+      ${icon("chevron-right", "chev")}<span class="job-rule"></span><time>${clock(job.at)}</time>
+    </summary>
+    <div class="job-info">Job ID <code>${esc(job.id)}</code>
+      <button class="ibtn sm" data-act="copy" data-text="${esc(job.id)}" aria-label="Copy job ID" title="Copy job ID">${icon("copy")}</button>
+    </div>
+  </details>`;
+}
 
 function trace(s, t, i) {
   if (!t.steps || !t.steps.length) return "";

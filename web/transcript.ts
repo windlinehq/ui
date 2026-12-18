@@ -1,9 +1,16 @@
 import MarkdownIt, { type StateInline } from "markdown-it";
 import type { Message, MessagePart, ModelRef, RunRecord, TurnStreamDelta } from "@windline/sdk";
 
-export interface TranscriptBlock {
-  p: string;
+interface JobCompletion {
+  messageId: string;
+  at: number;
+  tool: string;
+  id: string;
+  status: "exited" | "timed_out" | "lost" | "killed";
+  exit?: number;
 }
+
+export type TranscriptBlock = { p: string; job?: never } | { job: JobCompletion; p?: never };
 
 export interface TranscriptStep {
   kind: string;
@@ -312,6 +319,15 @@ export function map(
     turn.endAt = Math.max(turn.endAt ?? 0, time(message.createdAt));
     if (message.runId) turnByRunId.set(message.runId, turn);
 
+    const job = jobCompletion(message);
+    if (job) {
+      turn.blocks.push({ job });
+      // Deltas for the resumed run start a new reply, even if they repeat earlier text.
+      turn.assistantText = "";
+      turn.assistantBlockIndex = undefined;
+      continue;
+    }
+
     if (message.kind === "compaction" && !message.parts.some((part) => part.type === "compaction")) {
       turn.steps.push({ kind: "compaction", label: "Context compacted" });
     }
@@ -507,13 +523,27 @@ function appendStreamedText(turn: MutableTurn, streamed: string): void {
 
 function appendToAssistantBlock(turn: MutableTurn, text: string): void {
   if (!text) return;
-  const index = turn.assistantBlockIndex;
-  if (index !== undefined && turn.blocks[index]) turn.blocks[index].p += text;
+  const block = turn.assistantBlockIndex === undefined ? undefined : turn.blocks[turn.assistantBlockIndex];
+  if (block?.p !== undefined) block.p += text;
   else {
     turn.blocks.push({ p: text });
     turn.assistantBlockIndex = turn.blocks.length - 1;
   }
   turn.assistantText += text;
+}
+
+// Agent stores job interrupts as a single internal text part. Match only its
+// complete envelope so quoted notifications and ordinary messages stay prose.
+function jobCompletion(message: Message): JobCompletion | undefined {
+  if (message.role !== "user" || message.kind !== "internal" || !message.untrusted || message.parts.length !== 1) return;
+  const part = message.parts[0];
+  if (part.type !== "text") return;
+  const match = /^Background (\S+) job ([A-Za-z0-9_-]{1,128}) finished \((exited|timed_out|lost|killed|exit code (-?\d+))\)\.$/.exec(part.text);
+  if (!match) return;
+  const [, tool, id, status, code] = match;
+  const job = { messageId: message.id, at: time(message.createdAt), tool, id };
+  if (status === "timed_out" || status === "lost" || status === "killed") return { ...job, status };
+  return { ...job, status: "exited", ...(code !== undefined ? { exit: Number(code) } : {}) };
 }
 
 function appendNotice(turn: MutableTurn, level: "info" | "warn" | "error", text: string): void {

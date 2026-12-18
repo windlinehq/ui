@@ -189,6 +189,46 @@ test("work time includes both runs around an interrupt and excludes the idle gap
   expect(map([prompt, resume], runs, null).turns[0].took).toBe("16s");
 });
 
+test("keeps background job events between the original reply and the resumed stream", () => {
+  const messages = [
+    message({ id: "prompt", seq: 1, role: "user", kind: "user", runId: "start", parts: [] }),
+    message({ id: "before", seq: 2, role: "assistant", kind: "internal", runId: "start",
+      parts: [{ type: "text", text: "Checking the result." }] }),
+    message({ id: "event", seq: 3, role: "user", kind: "internal", runId: "resume", untrusted: true,
+      parts: [{ type: "text", text: "Background shell job my_Job-1 finished (exit code 0)." }] }),
+  ];
+  const live = { runId: "resume", deltas: [{ type: "text_delta" as const, text: "Checking" }] };
+  const turns = map(messages, [run({ runId: "resume", status: "running" })], live).turns;
+  expect(turns).toHaveLength(1);
+  expect(turns[0].blocks).toEqual([
+    { p: "Checking the result." },
+    { job: { messageId: "event", at: Date.parse(messages[2].createdAt), tool: "shell", id: "my_Job-1", status: "exited", exit: 0 } },
+    { p: "Checking" },
+  ]);
+  messages.push(message({ id: "after", seq: 4, role: "assistant", kind: "internal", runId: "resume",
+    parts: [{ type: "text", text: "Checking" }] }));
+  expect(map(messages, [], live).turns[0].blocks).toEqual(turns[0].blocks);
+});
+
+test("recognizes only complete internal job notifications and preserves unknown text", () => {
+  const prompt = message({ id: "prompt", seq: 1, role: "user", kind: "user", parts: [] });
+  const text = "Background build job abc finished (exit code 7).";
+  const event = message({ id: "event", seq: 2, role: "user", kind: "internal", untrusted: true,
+    parts: [{ type: "text", text }] });
+  const blocks = (overrides: Partial<Message>) => map([prompt, { ...event, ...overrides }], [], null).turns[0].blocks;
+  expect(blocks({})[0].job).toMatchObject({ tool: "build", status: "exited", exit: 7 });
+  for (const status of ["timed_out", "killed", "lost", "exited"] as const) {
+    const job = blocks({ parts: [{ type: "text", text: text.replace("exit code 7", status) }] })[0].job;
+    expect(job?.status).toBe(status);
+    expect(job?.exit).toBeUndefined();
+  }
+  expect(blocks({ role: "assistant" })).toEqual([{ p: text }]);
+  expect(blocks({ untrusted: false })).toEqual([{ p: text }]);
+  expect(blocks({ parts: [...event.parts, ...event.parts] })).toEqual([{ p: text }, { p: text }]);
+  expect(blocks({ parts: [{ type: "text", text: text + " More." }] })).toEqual([{ p: text + " More." }]);
+  expect(map([{ ...event, kind: "user" }], [], null).turns[0].prompt).toBe(text);
+});
+
 test("merges live deltas into the matching turn and reports cancellation", () => {
   const messages = [
     message({

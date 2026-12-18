@@ -357,7 +357,7 @@ function handleEvent(event) {
           const turn = state.turns[id][index];
           const tail = turn.blocks.at(-1);
           const chunk = added.map((d) => d.text).join("");
-          if (tail) tail.p += chunk;
+          if (tail?.p !== undefined) tail.p += chunk;
           else turn.blocks.push({ p: chunk });
           scheduleStreamTurn(session(id), index);
         } else {

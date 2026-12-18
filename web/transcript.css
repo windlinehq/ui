@@ -47,6 +47,26 @@
 .prose th { color: var(--muted); font-weight: 550; }
 .prose hr { height: 1px; margin: 16px 0; border: 0; background: var(--line); }
 .prose .file-chip { cursor: pointer; }
+.job-event { margin: 12px 0; color: var(--muted); font-size: 13px; }
+.job-event summary {
+  display: flex; align-items: center; gap: 8px; min-height: 32px;
+  list-style: none; cursor: pointer; border-radius: var(--r-small);
+}
+.job-event summary::-webkit-details-marker { display: none; }
+.job-event summary:hover { color: var(--text); }
+.job-event .job-label { overflow-wrap: anywhere; font-weight: 500; }
+.job-event[data-tone="success"] .outcome { color: light-dark(#217549, #76c49a); }
+.job-event[data-tone="error"] :is(.outcome, .job-label) { color: var(--danger); }
+.job-event .job-exit { font: 11.5px var(--mono); white-space: nowrap; color: var(--faint); }
+.job-event .chev { width: 14px; height: 14px; }
+.job-event[open] .chev { transform: rotate(90deg); }
+.job-rule { flex: 1; height: 1px; background: var(--line); }
+.job-event time { white-space: nowrap; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.job-info {
+  display: flex; gap: 6px; align-items: center; margin-left: 24px; padding: 2px 0;
+  font-size: 12px; white-space: nowrap;
+}
+.job-info code { white-space: normal; overflow-wrap: anywhere; user-select: all; }
 .v-empty {
   margin: 0;
   padding: 18px 16px;

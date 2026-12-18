@@ -56,6 +56,63 @@ async function checkPrompt() {
   assert.ok(Math.abs(rightGap) < 1 && width <= available * 0.8 + 1);
   if (available > 600) assert.ok(width < available / 2);
 }
+async function checkJobInterrupt() {
+  const demo = await browser.newPage({ storageState: await page.context().storageState(), colorScheme: "dark" });
+  demo.setDefaultTimeout(5500);
+  demo.on("pageerror", error => errors.push(error.message));
+  const id = "a232a5ed-6208-460d-af6d-847cdea28159";
+  const before = "The command is still running in the background.";
+  const after = "The job completed without polling.";
+  try {
+    await demo.addInitScript(() => Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async text => { window.copiedText = text; } },
+    }));
+    await demo.route("**/api/history", async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const prompt = data.messages.find(m => m.kind === "user");
+      const part = text => [{ type: "text", text }];
+      const at = seconds => new Date(Date.parse(prompt.createdAt) + seconds * 1000).toISOString();
+      const internal = { ...prompt, kind: "internal", role: "assistant" };
+      const run = data.runs.find(r => r.runId === prompt.runId);
+      data.runs = [
+        { ...run, startedAt: at(0), endedAt: at(15) },
+        { ...run, runId: "resume", messageId: "interrupt", createdAt: at(30), startedAt: at(30), endedAt: at(31) },
+      ];
+      data.messages = [
+        { ...prompt, parts: part("Run a 30-second job and wait for the completion notification.") },
+        { ...internal, id: "call", seq: prompt.seq + 1,
+          parts: [{ type: "tool_call", name: "shell", callId: "job", input: { command: "sleep 30" } }] },
+        { ...internal, id: "before", seq: prompt.seq + 2, createdAt: at(15), parts: part(before) },
+        { ...internal, id: "interrupt", seq: prompt.seq + 3, role: "user", untrusted: true, runId: "resume",
+          createdAt: at(30), parts: part(`Background shell job ${id} finished (exit code 0).`) },
+        { ...internal, id: "after", seq: prompt.seq + 4, runId: "resume", createdAt: at(31), parts: part(after) },
+      ];
+      await route.fulfill({ response, json: data });
+    });
+    await demo.goto(page.url());
+    const row = demo.locator(".job-event");
+    await row.getByText("Shell job finished").waitFor();
+    await demo.getByText("Worked for 16s").waitFor();
+    assert.equal(await row.locator(".job-exit").textContent(), "exit 0");
+    assert.ok(await row.locator("code").isHidden());
+    await demo.waitForTimeout(400);
+    await demo.screenshot({ path: join(output, "job-interrupt.png") });
+    await row.locator("summary").press("Enter");
+    await row.getByRole("button", { name: "Copy job ID" }).click();
+    assert.equal(await demo.evaluate(() => window.copiedText), id);
+    await demo.setViewportSize({ width: 320, height: 720 });
+    await demo.emulateMedia({ colorScheme: "light" });
+    await demo.waitForTimeout(400);
+    assert.ok(await row.locator("code").isVisible());
+    assert.ok(await row.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await demo.screenshot({ path: join(output, "job-interrupt-mobile.png") });
+    await demo.getByRole("button", { name: "Copy reply" }).click();
+    assert.equal(await demo.evaluate(() => window.copiedText), before + "\n\n" + after);
+  } finally {
+    await demo.close();
+  }
+}
 async function checkApprovalRequest() {
   const demo = await browser.newPage({ storageState: await page.context().storageState() });
   demo.setDefaultTimeout(5500);
@@ -617,6 +674,7 @@ try {
   await page.keyboard.press("Escape");
   await page.locator(".project-btn").waitFor();
   await checkApprovalRequest();
+  await checkJobInterrupt();
   await checkPrompt();
   await click('[data-open-file="src/index.ts"]');
   await page.locator(".v-body").getByText("formatGreeting", { exact: false }).first().waitFor();
