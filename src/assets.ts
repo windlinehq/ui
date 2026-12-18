@@ -1,9 +1,10 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { themeCss, type Theme } from "./themes";
 
 const root = join(import.meta.dir, "../web");
+const prismRoot = dirname(Bun.resolveSync("prismjs/components/prism-core.min.js", import.meta.dir));
 const scripts = [
   "icons",
   "logos",
@@ -15,6 +16,7 @@ const scripts = [
   "children",
   "signin",
   "attach",
+  "highlight",
   "viewer",
   "net",
   "state",
@@ -70,6 +72,30 @@ export async function assets(installedThemes: Theme[] = []) {
   const css = await Promise.all(styles.map((name) => file(name + ".css").text()));
   const script = asset("/ui.js", "text/javascript; charset=utf-8", Buffer.from(js.join("\n;\n")), true);
   const style = asset("/ui.css", "text/css; charset=utf-8", Buffer.from(css.join("\n")), true);
+  const prismType = "text/javascript; charset=utf-8";
+  asset("/prism/core.js", prismType, await Bun.file(join(prismRoot, "prism-core.min.js")).bytes());
+  for (const language of [
+    "markup",
+    "clike",
+    "javascript",
+    "typescript",
+    "jsx",
+    "tsx",
+    "json",
+    "css",
+    "markdown",
+    "bash",
+    "python",
+    "go",
+    "rust",
+    "yaml",
+    "toml",
+  ])
+    asset(
+      "/prism/components/" + language + ".js",
+      prismType,
+      await Bun.file(join(prismRoot, "prism-" + language + ".min.js")).bytes(),
+    );
   for (const path of ["assets/ibm-plex-sans.woff2", "assets/public-sans.woff2", "assets/windline-mark.svg", "monaspace/Neon.woff2"])
     asset("/" + path, path.endsWith(".svg") ? "image/svg+xml" : "font/woff2", await file(path).bytes());
   const catalogJson = JSON.stringify(installedThemes).replace(/</g, "\\u003c");

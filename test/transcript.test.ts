@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { createContext, runInContext } from "node:vm";
+import { assets } from "../src/assets";
 import type { Message, RunRecord, TurnStreamDelta } from "@windline/sdk";
 import { map, markdown } from "../web/transcript";
 
@@ -327,9 +329,110 @@ test("renders safe Markdown, disables remote images, and keeps file chips escape
   expect(html).not.toContain(' onclick="alert(1)');
 });
 
-test("workspace links open in the viewer and web links isolate the new tab", () => {
-  expect(markdown("[entry](./src/main.ts#L2)")).toContain('data-open-file="src/main.ts"');
-  expect(markdown("[up](%2e%2e/file)")).not.toContain("data-open-file");
-  expect(markdown("[external](https://example.com/)")).toContain('rel="noopener noreferrer"');
-  expect(markdown("[example [[src/main.ts]]](https://example.com/)")).toContain("src/main.ts");
+test("renders workspace links, line targets, and images as file chips", () => {
+  const relative = markdown("[source](src/auth.ts:37)");
+  expect(relative).toContain('data-open-file="src/auth.ts"');
+  expect(relative).toContain('data-line="37"');
+
+  const hashLine = markdown("[source](./src/auth.ts#L37)");
+  expect(hashLine).toContain('data-open-file="src/auth.ts"');
+  expect(hashLine).toContain('data-line="37"');
+
+  const reference = markdown("[[src/auth.ts:37]] [[src/other.ts#L12]]");
+  expect(reference).toContain('<button type="button" class="file-chip" data-open-file="src/auth.ts" data-line="37"');
+  expect(reference).toContain('data-open-file="src/other.ts" data-line="12"');
+
+  const image = markdown("![Preview](./assets/preview.png#L8)");
+  expect(image).toContain('<a href="./assets/preview.png#L8" class="file-chip" data-open-file="assets/preview.png" data-line="8"');
+  expect(image).toContain(">Preview</a>");
+  expect(image).not.toContain("<img");
+});
+
+test("external links and images open safe URLs without nested anchors", () => {
+  const link = markdown("[external](https://example.com/docs)");
+  expect(link).toContain('href="https://example.com/docs"');
+  expect(link).toContain('data-open-url="https://example.com/docs"');
+  expect(link).toContain('rel="noopener noreferrer" target="_blank"');
+
+  const image = markdown("![Remote preview](https://example.com/preview.png)");
+  expect(image).toContain('<a href="https://example.com/preview.png" data-open-url="https://example.com/preview.png"');
+  expect(image).toContain('rel="noopener noreferrer" target="_blank"');
+  expect(image).toContain(">Remote preview</a>");
+  expect(image).not.toContain("<img");
+
+  const linkedImage = markdown("[![label](https://example.com/image.png)](https://example.com/page)");
+  expect((linkedImage.match(/<a\b/g) ?? [])).toHaveLength(1);
+  expect(linkedImage).not.toContain("<img");
+});
+
+test("preserves mail and telephone links and disables malformed workspace destinations", () => {
+  const mail = markdown("[mail](mailto:help@example.com) [call](tel:+15551234567)");
+  expect(mail).toContain('href="mailto:help@example.com"');
+  expect(mail).toContain('href="tel:+15551234567"');
+  expect(mail).not.toContain("data-open-url");
+  expect(mail).not.toContain('target="_blank"');
+
+  const unsafe = markdown(
+    "[traversal](%2e%2e/private.txt) [malformed](%E0%A4%A) [javascript](javascript:alert(1))",
+  );
+  expect(unsafe).not.toContain("data-open-file");
+  expect(unsafe).not.toContain("data-open-url");
+  expect(unsafe).not.toContain("<a href=");
+  expect(unsafe).not.toContain('href="javascript:');
+});
+
+test("discovers the same workspace paths for the file list and the preview", () => {
+  const text = "[entry](./src/main.ts#L2) [[src/main.ts:5]] ![shot](img/demo.png) [docs](https://example.com)";
+  const { files } = map([message({
+    id: "prompt", seq: 1, role: "user", kind: "user", runId: "turn", parts: [{ type: "text", text }],
+  })], [], null);
+  expect(files.map(file => file.path)).toEqual(["img/demo.png", "src/main.ts"]);
+  const nested = markdown("[example [[src/main.ts]]](https://example.com/)");
+  expect(nested).toContain("src/main.ts");
+  expect(nested).not.toContain("<button");
+});
+
+test("highlights multiline source and balances Prism tokens at each file line", async () => {
+  const scripts = await assets();
+  const context = createContext({});
+  runInContext("window = globalThis", context);
+  for (const path of ["core", "components/markup", "components/clike", "components/javascript", "components/typescript"]) {
+    const url = "/prism/" + path + ".js";
+    const response = scripts.get(url)!(new Request("http://localhost" + url));
+    runInContext(await response.text(), context);
+  }
+  runInContext(await Bun.file(new URL("../web/highlight.js", import.meta.url)).text(), context);
+  const highlight = context.WindlineHighlight;
+
+  expect(highlight.language("src/main.ts")).toBe("TypeScript");
+  expect(highlight.language("src/main.tsx")).toBe("TypeScript");
+  expect(highlight.language("src/main.jsx")).toBe("JavaScript");
+  expect(highlight.language("src/config.toml")).toBe("TOML");
+  expect(highlight.language("src/readme.unknown")).toBeUndefined();
+
+  const code = [
+    "const template = `first",
+    "second ${value}`;",
+    "/* comment starts",
+    "and ends */ const done: boolean = true;",
+  ].join("\n");
+  const html = highlight.renderSource("src/main.ts", code, 3);
+  const rows = html.match(/<div class="l[^\"]*"[^>]*>[\s\S]*?<\/div>/g) ?? [];
+
+  expect(rows).toHaveLength(4);
+  expect(rows[2]).toContain('class="l hl"');
+  expect(rows[2]).toContain('<span class="token comment">/* comment starts</span>');
+  expect(rows[3]).toContain('<span class="token comment">and ends */</span>');
+  expect(html).toMatch(/token (?:template-string|string)/);
+  for (const row of rows) {
+    expect((row.match(/<span\b/g) ?? []).length).toBe((row.match(/<\/span>/g) ?? []).length);
+  }
+
+  const diff = highlight.fileCodeHtml("main.ts", [["-", "/* removed"], ["+", "const next = 1;"]]);
+  expect(diff).toContain('<span class="token keyword">const</span>');
+  expect(diff).toContain('data-d="-"><span class="n"></span>');
+  expect(highlight.renderSource("example.txt", "<script>&")).toContain("&lt;script&gt;&amp;");
+  for (const large of ["a".repeat(150001), "\n".repeat(5000)]) {
+    expect(highlight.renderSource("main.ts", large)).toStartWith('<pre class="v-plain">');
+  }
 });

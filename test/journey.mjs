@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 const site = JSON.parse(readFileSync(0, "utf8"));
@@ -55,6 +55,146 @@ async function checkPrompt() {
   });
   assert.ok(Math.abs(rightGap) < 1 && width <= available * 0.8 + 1);
   if (available > 600) assert.ok(width < available / 2);
+}
+async function checkLinkPreview() {
+  const demo = await browser.newPage({
+    storageState: await page.context().storageState(), viewport: { width: 1200, height: 740 }, colorScheme: "dark",
+  });
+  demo.setDefaultTimeout(5500);
+  demo.on("pageerror", error => errors.push(error.message));
+  const web = "https://webkit.example.org/blog/samesite-cookies";
+  const requests = [];
+  demo.on("request", request => requests.push(request.url()));
+  try {
+    const source = `import { serialize } from "cookie";
+
+const DAY = 60 * 60 * 24;
+const WEEK = 7 * DAY;
+const SESSION = "wl_session";
+
+type CookieSettings = {
+  path: string;
+  httpOnly: boolean;
+  maxAge: number;
+  sameSite: "none" | "lax";
+};
+
+const defaults: CookieSettings = {
+  path: "/",
+  httpOnly: true,
+  maxAge: WEEK,
+  sameSite: "none",
+};
+
+/**
+ * Expire the previous session before redirecting.
+ * Keep the path identical to the original cookie.
+ */
+export function clearSession(origin: URL) {
+  return serialize(SESSION, "", {
+    ...defaults,
+    maxAge: 0,
+    secure: origin.protocol === "https:",
+  });
+}
+
+/** Issue the cookie after a successful sign-in. */
+export function sessionCookie(token: string, origin: URL) {
+  const { path, httpOnly, sameSite } = defaults;
+  // Safari rejects SameSite=None without Secure.
+  const secure = origin.protocol === "https:";
+
+  return serialize(SESSION, token, {
+    httpOnly,
+    path,
+    maxAge: WEEK,
+    sameSite,
+    secure,
+  });
+}`;
+    await writeFile(join(site.home, "workspace/src/auth.ts"), source);
+    await demo.addInitScript(() => Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async text => { window.copiedText = text; } },
+    }));
+    await demo.route("**/api/history", async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const prompt = data.messages.find(m => m.kind === "user");
+      data.state.session.title = "Why does sign-in loop on Safari?";
+      const parts = text => [{ type: "text", text }];
+      data.messages = [
+        { ...prompt, parts: parts("Sign-in keeps looping on Safari. Can you find out why?") },
+        { ...prompt, id: "answer", seq: prompt.seq + 1, kind: "internal", role: "assistant",
+          parts: parts("It’s the session cookie. Safari drops it because it’s set with `SameSite=None` but without `Secure` on the local origin, so every redirect lands back on the sign-in page.\n\n" +
+            "- The cookie is written in [src/auth.ts:37](src/auth.ts:37).\n" +
+            "- The loop is visible in ![signin.png](signin.png). The form comes back after submit.\n" +
+            "- WebKit’s behaviour is covered in [the cookie policy notes](" + web + ").") },
+      ];
+      await route.fulfill({ response, json: data });
+    });
+    await demo.goto(page.url());
+    await demo.locator('[data-act="collapse"]').click();
+    const code = demo.locator('.prose [data-open-file="src/auth.ts"]');
+    await code.waitFor();
+    assert.ok(!requests.some(url => url.includes("/prism/")));
+    await code.click();
+    await demo.locator(".app > .viewer .hl .token.keyword").waitFor();
+    assert.ok(requests.some(url => url.endsWith("/prism/components/typescript.js")));
+    assert.equal(await demo.locator(".hl .n").textContent(), "37");
+    assert.ok(await demo.locator(".v-body").evaluate(el => el.scrollTop > 0));
+    await demo.locator('.prose [data-open-file="signin.png"]').click();
+    await demo.locator(".v-body img").waitFor();
+    assert.ok(await demo.locator(".v-body img").evaluate(img => {
+      const pane = img.closest(".v-body");
+      return img.src.startsWith("data:image/png;base64,") && img.width <= pane.clientWidth && img.height <= pane.clientHeight;
+    }));
+    assert.match(await demo.locator(".v-meta").innerText(), /1280 × 800 · PNG/);
+    await demo.locator(".prose [data-open-url]").click();
+    const external = demo.getByRole("link", { name: "Open in browser" });
+    assert.equal(await external.getAttribute("href"), web);
+    assert.equal(await external.getAttribute("rel"), "noopener noreferrer");
+    assert.ok(!requests.includes(web));
+    await demo.mouse.move(0, 0);
+    await demo.waitForTimeout(350);
+    await demo.screenshot({ path: join(output, "link-preview-web.png") });
+    await code.click();
+    assert.equal(await demo.locator(".v-tab").count(), 3);
+    assert.equal(await demo.locator('.prose [aria-current="true"]').count(), 1);
+    assert.equal(await code.getAttribute("aria-current"), "true");
+    assert.equal(requests.filter(url => url.endsWith("/api/file")).length, 2);
+    await demo.mouse.move(0, 0);
+    await demo.waitForTimeout(450);
+    await demo.screenshot({ path: join(output, "link-preview.png") });
+    await demo.getByRole("button", { name: "Copy link" }).click();
+    assert.equal(await demo.evaluate(() => window.copiedText), "src/auth.ts:37");
+    const popup = demo.waitForEvent("popup");
+    await demo.getByRole("button", { name: "Open in new window" }).click();
+    const opened = await popup;
+    assert.equal(await opened.locator("pre").textContent(), source);
+    await opened.close();
+    await demo.setViewportSize({ width: 980, height: 740 });
+    await demo.getByRole("tab", { name: /signin.png/ }).click();
+    assert.ok(await demo.locator(".viewer").evaluate(el => el.offsetWidth < innerWidth));
+    await demo.setViewportSize({ width: 390, height: 844 });
+    await demo.emulateMedia({ colorScheme: "light" });
+    await demo.waitForTimeout(450);
+    assert.equal(await demo.locator(".viewer").evaluate(el => el.offsetWidth), 390);
+    await demo.screenshot({ path: join(output, "link-preview-mobile.png") });
+    await demo.locator('.v-tab[aria-selected="true"] .x').click();
+    await external.waitFor();
+    await demo.getByRole("button", { name: "Close preview" }).click();
+    assert.equal(await demo.locator('.prose [aria-current="true"]').count(), 0);
+    await demo.locator(".files-btn").click();
+    await demo.locator('.flist [data-open-file="src/auth.ts"]').click();
+    await demo.locator(".v-body .token.keyword").first().waitFor();
+    await demo.keyboard.press("Escape");
+    await demo.locator(".viewer").waitFor({ state: "hidden" });
+  } catch (error) {
+    await demo.screenshot({ path: join(output, "link-failure.png") });
+    throw error;
+  } finally {
+    await demo.close();
+  }
 }
 async function checkJobInterrupt() {
   const demo = await browser.newPage({ storageState: await page.context().storageState(), colorScheme: "dark" });
@@ -345,6 +485,9 @@ async function inspectLayout() {
 }
 try {
   await page.goto(site.url + "/?_wl_auth=legacy#/new");
+  await page.locator("[autocomplete=username]").waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: join(site.home, "workspace/signin.png") });
   await page.locator("[autocomplete=username]").fill(site.username);
   assert.equal(new URL(page.url()).search, "");
   const navigations = [];
@@ -583,6 +726,7 @@ try {
   await page.waitForSelector(".peek", { state: "detached" });
   await page.emulateMedia({ colorScheme: "light" });
   await shot("mobile-light");
+  await checkLinkPreview();
   const phone = await browser.newContext({
     storageState: await page.context().storageState(),
     viewport: { width: 390, height: 844 },
@@ -629,7 +773,10 @@ try {
     // This is a same-document route change. Let the landing transition finish after the swipe.
     await touch.locator(".landing").evaluate(el => Promise.allSettled(el.getAnimations({ subtree: true })
       .filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)));
-    await touch.locator(".proj-link").tap();
+    // Chromium can consume the first tap after a CDP swipe without sending a click.
+    const projectLink = touch.locator(".proj-link");
+    await projectLink.tap();
+    if (await projectLink.getAttribute("aria-expanded") === "false") await projectLink.tap();
     await touch.locator('[data-edit]').tap();
     await touch.locator('[name="defaultModel"]').tap();
     const choices = touch.locator(".choice-menu");
@@ -717,6 +864,7 @@ try {
   await checkPrompt();
   await click('[data-open-file="src/index.ts"]');
   await page.locator(".v-body").getByText("formatGreeting", { exact: false }).first().waitFor();
+  await page.locator(".v-body .token.keyword").first().waitFor();
   await shot("viewer");
   await page.keyboard.press("Escape");
   await click("[data-act=context]");

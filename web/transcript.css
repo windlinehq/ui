@@ -17,8 +17,6 @@
   color: var(--muted);
 }
 .prose blockquote > :last-child { margin-bottom: 0; }
-.prose a { color: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 2px; }
-.prose a:hover { text-decoration-color: var(--text); }
 .prose pre {
   max-width: 100%;
   margin: 10px 0 14px;
@@ -46,7 +44,6 @@
 .prose :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
 .prose th { color: var(--muted); font-weight: 550; }
 .prose hr { height: 1px; margin: 16px 0; border: 0; background: var(--line); }
-.prose .file-chip { cursor: pointer; }
 .job-event { margin: 12px 0; color: var(--muted); font-size: 13px; }
 .job-event summary {
   display: flex; align-items: center; gap: 8px; min-height: 32px;

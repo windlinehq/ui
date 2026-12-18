@@ -101,7 +101,7 @@ function updateSession(raw) {
   const s = session(raw.id) || { id: raw.id };
   const workspace = project(raw.projectId).path;
   if (state.route?.id === raw.id && (s.project !== raw.projectId || s.workspace !== workspace)) {
-    state.viewer = {open:false,tabs:[],active:"__files",mode:Object.create(null)};
+    state.viewer = WindlineViewer.create();
   }
   s.workspace = workspace;
   const ref = raw.effectiveModel || raw.model || project(raw.projectId).defaultModel;
@@ -219,7 +219,12 @@ function rebuild(id) {
     c.spawnTurn = index < 0 ? undefined : index;
     if (index >= 0) turns[index].steps.push({ kind: "agent", label: "Started child session", child: c.id });
   }
-  if (state.route?.id === id && state.viewer.open && !files.length) state.viewer.open = false;
+  if (state.route?.id === id && !files.length && state.viewer.list) {
+    const pane = state.viewer;
+    pane.list = false;
+    pane.active ??= pane.tabs.at(-1);
+    if (!pane.active) pane.open = false;
+  }
   FILES[id] = files;
   state.turns[id] = turns;
 }

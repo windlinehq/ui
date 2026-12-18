@@ -398,35 +398,56 @@ async function boot() {
   render();
 }
 
-// Source is opt-in and loaded only after an explicit open. The transcript
-// remains usable when access is disabled or the file no longer exists.
-function viewer(r) {
-  const files = (FILES[r.id] || []).map((f) => ({ ...f, source: state.viewer.sources?.get(f.path) ?? f.source }));
-  return WindlineViewer.render(r.id, files, state.viewer);
-}
-async function openFile(path) {
-  const id = state.route?.id;
+// Read workspace content only after an explicit open. A tab owns its result,
+// including when another tab becomes active before the request completes.
+function showPreview(tab) {
   const pane = state.viewer;
-  if (!id || !WindlineViewer.openFile(path, state)) return;
-  const files = (FILES[id] ??= []);
-  let file = files.find((f) => f.path === path);
-  if (!file) {
-    file = { path, lang: "Text" };
-    files.push(file);
-  }
+  pane.open = true;
+  pane.active = tab;
+  if (!tab) pane.list = true;
   state.keepScroll = true;
   render();
-  pane.sources ??= new Map();
-  if (file.source !== undefined) return;
+  $(".v-tab[aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  $(".v-body .hl")?.scrollIntoView({ block: "center", inline: "nearest" });
+}
+
+function closePreview() {
+  const trigger = state.viewer.trigger;
+  state.viewer = WindlineViewer.create();
+  state.keepScroll = true;
+  render();
+  (trigger?.isConnected ? trigger : $(".files-btn"))?.focus({ preventScroll: true });
+}
+
+async function openFile(path, line, web = false) {
+  const id = state.route?.id;
+  if (!id) return;
+  const pane = state.viewer;
+  const tab = WindlineViewer.openTab(pane, path, web, line);
+  if (!tab) return;
+  if (web || tab.loading || tab.text != null || tab.image) return showPreview(tab);
+  tab.loading = true;
+  delete tab.error;
+  showPreview(tab);
+  const language = tab.kind === "file" && WindlineHighlight.load(path).catch(() => {});
   try {
-    const { text } = await api("file", { sessionId: id, path });
-    if (pane !== state.viewer) return;
-    pane.sources.set(path, text);
-    state.keepScroll = true;
-    render({ flip: false });
+    const file = FILES[id]?.find(f => f.path === path);
+    const source = file?.source ?? file?.html;
+    const data = source != null ? { text: source } : await api("file", { sessionId: id, path });
+    if (pane !== state.viewer || !pane.tabs.includes(tab)) return;
+    if (data.image) {
+      const img = new Image();
+      img.src = data.image;
+      await img.decode();
+      tab.image = data.image;
+      tab.size = img.naturalWidth + " × " + img.naturalHeight + " · " + path.split(".").at(-1).toUpperCase();
+    } else tab.text = data.text;
   } catch (error) {
-    if (pane === state.viewer && !file.lines) report(error);
+    tab.error = error.message;
   }
+  await language;
+  tab.loading = false;
+  if (pane === state.viewer && pane.open && pane.active === tab) showPreview(tab);
 }
 
 document.addEventListener("keydown", (e) => {

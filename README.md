@@ -114,7 +114,9 @@ fileRoots = ["/srv/windline/workspaces"]
 allowedWorkspaceRoots = ["/srv/windline/workspaces"]
 ```
 
-Disk reads are disabled by default. On Linux with procfs, a file must be a single-link regular UTF-8 text file up to 1 MiB within the authorized session’s current project and a configured root. The server checks the opened descriptor too. Set narrow roots without secrets. Anyone allowed to create projects and read files could select folders within those roots. Disk access is independent of the model’s tool permissions. The viewer shows transcript diffs even when disk reads are disabled. Disk contents reflect the current checkout, which can differ from the historical diff.
+Disk reads are disabled by default. On Linux with procfs, a file must be a single-link regular file (UTF-8 text or a PNG, JPEG, GIF, WebP or SVG image) up to 1 MiB within the authorized session’s current project and a configured root. The server checks the opened descriptor too. Set narrow roots without secrets. Anyone allowed to create projects and read files could select folders within those roots. Disk access is independent of the model’s tool permissions. The viewer shows transcript diffs even when disk reads are disabled. Disk contents reflect the current checkout, which can differ from the historical diff.
+
+Click a workspace link in a reply to preview the file. Links such as `src/auth.ts:37` jump to the specified line. Web links open a preview card with the host and full URL. Choose **Open in browser** to visit the site. Remote images are treated as web links.
 
 ## Operation and recovery
 

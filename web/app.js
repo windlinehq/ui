@@ -35,7 +35,7 @@ const state = {
   newEffort: "High",
   fast: false,
   approvalMode: "manual",
-  viewer: { open: false, tabs: [], active: "__files", mode: Object.create(null) },
+  viewer: WindlineViewer.create(),
   openTraces: new Set(),
   openSteps: new Set(),
   settings: { ...JSON.parse(JSON.stringify(DEFAULT_SETTINGS)), ...store.get("settings", {}) },
@@ -173,7 +173,7 @@ function render(opts = {}) {
     closeMenu();
     closeProjects();
     if (state.find?.id !== r.id) { state.find = null; CSS.highlights?.delete("match"); }
-    if (prev?.id !== r.id) state.viewer = { open: false, tabs: [], active: "__files", mode: Object.create(null) };
+    if (prev?.id !== r.id) state.viewer = WindlineViewer.create();
   }
   state.route = r;
   if (r.view === "new" && state.modelProject !== state.project) {
@@ -202,7 +202,6 @@ function render(opts = {}) {
   app.dataset.sidebar = state.settings.sidebarLayout === "Two-line" ? "two-line" : "one-line";
   applyTheme();
   document.documentElement.dataset.motion = reduced() ? "reduce" : "";
-  const hasFiles = viewerOpen && (FILES[r.id] || []).length > 0;
   Motion.patch(app, `
     <aside class="side" aria-label="${r.view === "settings" ? "Settings" : "Sessions"}" ${phone() && !state.drawer ? "inert" : ""}>
       <div class="side-full" data-k="side:${r.view === "settings" ? "settings" : "sessions"}" data-fx="swap">${r.view === "settings" ? sideSettings(r) : sideSessions(r)}</div>
@@ -210,8 +209,8 @@ function render(opts = {}) {
     </aside>
     <div class="stage">
       <main class="main">${r.view === "settings" ? mainSettings(r) : mainChat(r)}</main>
-      <section class="viewer" aria-label="Files" ${viewerOpen ? "" : "inert"}>${hasFiles ? viewer(r) : ""}</section>
     </div>
+    <section class="viewer" aria-label="Link preview" ${viewerOpen ? "" : "inert"}>${viewerOpen ? WindlineViewer.render(FILES[r.id] || [], state.viewer) : ""}</section>
     <div class="drawer-scrim" data-act="drawer-close" aria-hidden="true"></div>`, {
     way,
     animate: !!prev && !app.classList.contains("is-booting"),
@@ -352,7 +351,7 @@ function mainChat(r) {
   if (!p.id) return `${bar("<h1>Projects</h1>")}<div class="landing"><div class="empty first-project">${windMark()}<h2>Choose a workspace</h2><p class="sub">Start a chat in a folder on this server.</p><button data-act="add-project" class="btn solid">${icon("plus")}Add project</button></div></div>`;
   const files = s ? FILES[s.id] || [] : [];
   const right = s
-    ? `${files.length ? `<button class="btn files-btn" data-act="files" aria-pressed="${state.viewer.open}">${icon("files")}<span class="n" data-k="n:${files.length}" data-fx="pop">${files.length}</span><span class="lbl">${files.length === 1 ? "file" : "files"}</span></button>` : ""}
+    ? `${files.length ? `<button class="btn files-btn" data-act="files" aria-pressed="${state.viewer.open && !state.viewer.active}">${icon("files")}<span class="n" data-k="n:${files.length}" data-fx="pop">${files.length}</span><span class="lbl">${files.length === 1 ? "file" : "files"}</span></button>` : ""}
        <button class="ibtn" data-act="session-menu" data-id="${s.id}" aria-label="Session actions" aria-haspopup="menu" aria-expanded="false">${icon("ellipsis")}</button>`
     : "";
   const title = s ? esc(s.title) : "New session";
@@ -774,8 +773,7 @@ function afterRender(r) {
   flushFades();
   const segs = $$(".seg");
   for (let i = 0; i < segs.length; i++) Motion.indicator(segs[i], $("[aria-pressed=true]", segs[i]), $(".seg-thumb", segs[i]));
-  const tl = $(".v-tablist");
-  if (tl) Motion.indicator(tl, $("[aria-selected=true]", tl), $(".v-ind", tl));
+  if (scroll) WindlineViewer.markLinks(state.viewer.open ? state.viewer.active : null, scroll);
   if (state.restoreFocus) { const el = $(state.restoreFocus); if (el) el.focus(); state.restoreFocus = null; }
 }
 
@@ -805,8 +803,15 @@ document.addEventListener("click", (e) => {
     if (toggleOff) return;
   }
   if (!e.target.closest(".project-slot, [data-act=project-menu], .menu, .dialog, .scrim, .menu-scrim")) closeProjects();
-  const fileBtn = e.target.closest("[data-open-file]");
-  if (fileBtn) { e.preventDefault(); openFile(fileBtn.dataset.openFile); return; }
+  const link = e.target.closest("[data-open-file], [data-open-url]");
+  if (link) {
+    const { openFile: path, openUrl, line } = link.dataset;
+    if (openUrl && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return;
+    e.preventDefault();
+    if (!link.closest(".viewer")) state.viewer.trigger = link;
+    openFile(openUrl ?? path, Number(line), !!openUrl);
+    return;
+  }
   if (!t) return;
   if (t.dataset.seg) {
     const theming = t.dataset.seg === "theme";
@@ -872,11 +877,22 @@ document.addEventListener("click", (e) => {
     case "att-open": { if (t.getAttribute("aria-disabled") === "true") break; const key = draftKey(); const items = WindlineAttach.list(key).filter((x) => x.state === "ready"); const at = items.findIndex((x) => x.id === t.dataset.id); if (at >= 0) WindlineAttach.openPeek({ files: items, index: at, trigger: t, key }); break; }
     case "att-remove": removeAttachment(t.dataset.id, e.detail === 0 ? "x" : null); break;
     case "att-peek": { const turn = state.turns[t.dataset.sid]?.[+t.dataset.turn]; if (turn?.files) WindlineAttach.openPeek({ files: WindlineAttach.displayOrder(turn.files), index: +t.dataset.i, trigger: t }); break; }
-    case "files": state.viewer.open = !state.viewer.open; if (state.viewer.open) state.viewer.active = "__files"; state.keepScroll = true; render(); break;
-    case "vtab": if (e.target.closest("[data-act=vclose]")) break; state.viewer.active = t.dataset.path; state.keepScroll = true; render(); break;
-    case "vclose": { e.stopPropagation(); const v = state.viewer; v.tabs = v.tabs.filter((p) => p !== t.dataset.path); if (v.active === t.dataset.path) v.active = v.tabs[v.tabs.length - 1] || "__files"; state.keepScroll = true; render(); break; }
-    case "vhide": state.viewer.open = false; state.keepScroll = true; state.restoreFocus = ".files-btn"; render(); break;
-    case "vmode": state.viewer.mode[state.viewer.active] = t.dataset.mode; state.keepScroll = true; render(); break;
+    case "files": {
+      if (state.viewer.open && !state.viewer.active) closePreview();
+      else showPreview(null);
+      break;
+    }
+    case "vtab": showPreview(state.viewer.tabs[t.dataset.index] ?? null); break;
+    case "vclose": {
+      const pane = state.viewer;
+      const [removed] = pane.tabs.splice(Number(t.dataset.index), 1);
+      if (removed === pane.active && !pane.tabs.length && !pane.list) closePreview();
+      else showPreview(removed === pane.active ? pane.tabs.at(-1) ?? null : pane.active);
+      break;
+    }
+    case "vhide": closePreview(); break;
+    case "vopen": WindlineViewer.openWindow(state.viewer.active); break;
+    case "vmode": state.viewer.active.mode = t.dataset.mode; showPreview(state.viewer.active); break;
     case "trace": { const k = t.dataset.key; state.openTraces.has(k) ? state.openTraces.delete(k) : state.openTraces.add(k); if (!state.settings.hideWork) { state.settings.hideWork = true; state.openTraces.clear(); } state.keepScroll = true; state.restoreFocus = `[data-key="${k}"]`; render(); break; }
     case "step": { const k = t.dataset.key; state.openSteps.has(k) ? state.openSteps.delete(k) : state.openSteps.add(k); state.keepScroll = true; state.restoreFocus = `[data-key="${k}"]`; render(); break; }
     case "copy": {
@@ -1039,7 +1055,7 @@ document.addEventListener("keydown", (e) => {
     if ($(".project-menu")) { closeProjects(true); return; }
     if (state.drawer) { setNav("rail"); return; }
     if (state.find) { closeFind(); return; }
-    if (state.viewer.open && state.route.view === "session" && !e.target.closest("textarea")) { state.viewer.open = false; state.keepScroll = true; state.restoreFocus = ".files-btn"; render(); }
+    if (state.viewer.open && state.route.view === "session" && !e.target.closest("textarea")) closePreview();
   }
 });
 
@@ -1366,7 +1382,7 @@ function palette(trigger, opts = {}) {
     { label: "Add project", icon: "plus", run: () => projectMenu(true) },
     { label: "Settings", icon: "settings", run: () => go("#/settings") },
     ...(phone() ? [] : [{ label: state.nav === "open" ? "Collapse sidebar" : "Expand sidebar", icon: "panel-left", kbd: (isMac ? "⌘" : "Ctrl ") + "B", run: () => setNav(state.nav === "open" ? "rail" : "open") }]),
-    ...(r.view === "session" && (FILES[r.id] || []).length ? [{ label: "Show files", icon: "files", run: () => { state.viewer.open = true; state.viewer.active = "__files"; render(); } }] : []),
+    ...(r.view === "session" && (FILES[r.id] || []).length ? [{ label: "Show files", icon: "files", run: () => showPreview(null) }] : []),
     ...PROJECTS.filter((p) => p.id !== state.project).map((p) => ({ label: `Switch to ${p.name}`, icon: "folder", run: () => switchProject(p.id) })),
     { label: theme() === "dark" ? "Use light theme" : "Use dark theme", icon: theme() === "dark" ? "sun" : "moon", run: () => { state.settings.theme = theme() === "dark" ? "Light" : "Dark"; saveSettings(); Motion.crossfade(render); } },
   ];
@@ -1512,6 +1528,7 @@ function scheduleStreamTurn(s, turnIndex) {
     const sc = $("#scroll");
     const stick = sc ? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 48 : false;
     Motion.patchRegion(prose, blocks(turn), { animate: false, flip: false });
+    if (state.viewer.open) WindlineViewer.markLinks(state.viewer.active, prose);
     if (sc && stick) sc.scrollTop = sc.scrollHeight;
     if (sc) queueFade(sc);
   });

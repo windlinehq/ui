@@ -3,7 +3,7 @@ import type { AgentScope, PluginContext, SessionState } from "@windline/sdk";
 import { z } from "zod";
 import type { Events } from "./events";
 import { historyReader } from "./history";
-import { readText } from "./files";
+import { readPreview } from "./files";
 
 const readHistory = historyReader();
 const id = z.string().min(1).max(512);
@@ -245,7 +245,7 @@ export async function dispatch(
       const s = await getState(sessionId);
       const p = await call("getProject", s.session.projectId, auth);
       if (!p) throw new ClientError("Project unavailable.");
-      return readText((ctx.config.fileRoots ?? []) as string[], p.workspaceDir, path).catch(() => {
+      return readPreview((ctx.config.fileRoots ?? []) as string[], p.workspaceDir, path).catch(() => {
         throw new ClientError("Cannot preview this file. Check workspace access, file size and format.");
       });
     }

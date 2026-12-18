@@ -7,9 +7,21 @@ export function inside(root: string, path: string) {
   return part !== ".." && !part.startsWith(".." + sep) && !isAbsolute(part);
 }
 
+// Only return binary content for supported image paths with matching signatures.
+function imageType(path: string, bytes: Buffer) {
+  const ext = /\.([^.\/]+)$/.exec(path)?.[1].toLowerCase();
+  const starts = (signature: string, offset = 0) =>
+    bytes.toString("latin1", offset, offset + signature.length) === signature;
+  if (ext === "png" && starts("\x89PNG\r\n\x1a\n")) return "image/png";
+  if ((ext === "jpg" || ext === "jpeg") && starts("\xff\xd8\xff")) return "image/jpeg";
+  if (ext === "gif" && (starts("GIF87a") || starts("GIF89a"))) return "image/gif";
+  if (ext === "webp" && starts("RIFF") && starts("WEBP", 8)) return "image/webp";
+  if (ext === "svg" && !bytes.includes(0) && /<svg[\s>]/.test(bytes.toString())) return "image/svg+xml";
+}
+
 // Check the opened descriptor as well as the proposed path. A workspace
 // checkout may swap a parent directory for a symlink between those calls.
-export async function readText(roots: readonly string[], workspace: string, path: string) {
+export async function readPreview(roots: readonly string[], workspace: string, path: string) {
   if (process.platform !== "linux" || !roots.length || !isAbsolute(workspace)) throw new Error("Viewer disabled");
   const base = await realpath(workspace);
   if (!roots.some((root) => isAbsolute(root) && inside(resolve(root), base)))
@@ -28,7 +40,10 @@ export async function readText(roots: readonly string[], workspace: string, path
       throw new Error("File unavailable");
     const buf = Buffer.alloc(stat.size);
     const { bytesRead } = await handle.read(buf);
-    if (buf.includes(0) || bytesRead !== stat.size) throw new Error("Cannot preview file");
+    if (bytesRead !== stat.size) throw new Error("Incomplete read");
+    const type = imageType(path, buf);
+    if (type) return { image: `data:${type};base64,${buf.toString("base64")}` };
+    if (buf.includes(0)) throw new Error("Cannot preview file");
     return { text: new TextDecoder("utf-8", { fatal: true }).decode(buf) };
   } finally {
     await handle.close();

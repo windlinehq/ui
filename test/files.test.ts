@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { mkdtemp, mkdir, symlink, writeFile, rm, link } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readText } from "../src/files";
+import { readPreview } from "../src/files";
 
 test.skipIf(process.platform !== "linux")(
   "preview enforces both the configured root and the authorized project",
@@ -16,13 +16,40 @@ test.skipIf(process.platform !== "linux")(
       await writeFile(join(home, "private"), "hidden");
       await symlink(home, join(work, "out"));
       await link(join(home, "private"), join(work, "alias"));
-      expect(await readText([home], work, "hello")).toEqual({ text: "some text" });
-      for (const path of ["../private", join(home, "private"), "out/private", "alias", "binary", "."])
-        await expect(readText([home], work, path)).rejects.toThrow();
-      await expect(readText([], work, "hello")).rejects.toThrow();
-      await expect(readText([work + "2"], work, "hello")).rejects.toThrow();
+      expect(await readPreview([home], work, "hello")).toEqual({ text: "some text" });
+      await writeFile(join(work, "invalid.png"), Buffer.from([0, 1, 2]));
+      await writeFile(join(work, "large.gif"), Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(1_048_576)]));
+      await writeFile(join(home, "outside.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+      for (const path of [
+        "invalid.png", "large.gif", "out/outside.png", "../private", join(home, "private"),
+        "out/private", "alias", "binary", ".",
+      ])
+        await expect(readPreview([home], work, path)).rejects.toThrow();
+      await expect(readPreview([], work, "hello")).rejects.toThrow();
+      await expect(readPreview([work + "2"], work, "hello")).rejects.toThrow();
     } finally {
       await rm(home, { recursive: true, force: true });
     }
   },
 );
+
+test.skipIf(process.platform !== "linux")("workspace images use only matching image types", async () => {
+  const work = await mkdtemp(join(tmpdir(), "ui-images-"));
+  try {
+    for (const [name, type, signature] of [
+      ["shot.PNG", "png", "\x89PNG\r\n\x1a\n"],
+      ["photo.jpeg", "jpeg", "\xff\xd8\xff"],
+      ["animation.gif", "gif", "GIF89a"],
+      ["picture.webp", "webp", "RIFF\x00\x00\x00\x00WEBP"],
+      ["logo.svg", "svg+xml", '<svg xmlns="http://www.w3.org/2000/svg"></svg>'],
+    ]) {
+      const bytes = Buffer.from(signature, "latin1");
+      await writeFile(join(work, name), bytes);
+      expect(await readPreview([work], work, name)).toEqual({ image: `data:image/${type};base64,${bytes.toString("base64")}` });
+    }
+    await writeFile(join(work, "notes.txt"), "<svg></svg>");
+    expect(await readPreview([work], work, "notes.txt")).toEqual({ text: "<svg></svg>" });
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+});

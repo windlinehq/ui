@@ -1,4 +1,5 @@
 import MarkdownIt, { type StateInline } from "markdown-it";
+import Token from "markdown-it/lib/token.mjs";
 import type { Message, MessagePart, ModelRef, RunRecord, TurnStreamDelta } from "@windline/sdk";
 
 interface JobCompletion {
@@ -112,42 +113,82 @@ markdownParser.renderer.rules.windline_file_ref = (tokens, index, _options, _env
     "<button" + renderer.renderAttrs(token) + ">" + markdownParser.utils.escapeHtml(token.content) + "</button>"
   );
 };
-function linkedFile(href: string): string | undefined {
-  if (!href || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\?)/i.test(href)) return;
+
+function relativeLink(href: string): boolean {
+  return !/^(?:[a-z][a-z\d+.-]*:|\/\/|#|\?)/i.test(href);
+}
+
+function fileTarget(href: string, reference = false) {
+  if (!reference && !relativeLink(href)) return;
   try {
-    const decoded = decodeURIComponent(href.split(/[?#]/, 1)[0]).replace(/^\.\//, "");
-    return safePath(decoded);
+    // Double-bracket references contain literal file names, not URL-encoded paths.
+    const decoded = reference ? href : decodeURIComponent(href.split(/[?#]/, 1)[0]);
+    const line = /#L([1-9]\d*)$/i.exec(href)?.[1] ?? /:([1-9]\d*)$/.exec(decoded)?.[1];
+    const path = safePath(decoded.replace(/^\.\//, "").replace(/(?::|#L)[1-9]\d*$/i, ""));
+    if (path) return { path, line };
   } catch {
-    return;
+    // An invalid percent escape cannot identify a workspace file.
   }
+}
+
+function previewLink(token: Token, href: string) {
+  const file = fileTarget(href);
+  if (file) {
+    token.attrSet("class", "file-chip");
+    token.attrSet("data-open-file", file.path);
+    if (file.line) token.attrSet("data-line", file.line);
+  } else if (/^https?:/i.test(href) && URL.canParse(href)) {
+    token.attrSet("data-open-url", href);
+    token.attrSet("rel", "noopener noreferrer");
+    token.attrSet("target", "_blank");
+  } else {
+    // Leave mailto:, tel: and in-page navigation to the browser.
+    if (relativeLink(href)) token.attrs = token.attrs?.filter(([key]) => key !== "href") ?? null;
+    return false;
+  }
+  return true;
 }
 
 markdownParser.renderer.rules.link_open = (tokens, index, options, _env, renderer) => {
   const token = tokens[index];
-  const href = token.attrGet("href") ?? "";
-  const path = linkedFile(href);
-  if (path) {
-    token.attrSet("data-open-file", path);
-    token.attrSet("class", "file-chip");
-  } else if (/^https?:/i.test(href)) {
-    token.attrSet("rel", "noopener noreferrer");
-    token.attrSet("target", "_blank");
-  }
+  previewLink(token, token.attrGet("href") ?? "");
   return renderer.renderToken(tokens, index, options);
 };
-markdownParser.renderer.rules.image = (tokens, index) => {
-  const alt = tokens[index].content;
-  return alt ? markdownParser.utils.escapeHtml(alt) : "";
+
+// An image inside a link contributes its label to the enclosing anchor.
+function insideLink(tokens: Token[], index: number) {
+  for (let i = index - 1; i >= 0 && tokens[index].level; i--) {
+    if (tokens[i].type === "link_open") return true;
+    if (tokens[i].type === "link_close" || tokens[i].level === 0) break;
+  }
+  return false;
+}
+
+markdownParser.renderer.rules.image = (tokens, index, _options, _env, renderer) => {
+  const token = tokens[index];
+  const href = token.attrGet("src") ?? "";
+  const label = markdownParser.utils.escapeHtml(token.content || href.split("/").at(-1) || href);
+  if (insideLink(tokens, index)) return label;
+  const link = new Token("link_open", "a", 1);
+  link.attrSet("href", href);
+  return previewLink(link, href) ? `<a${renderer.renderAttrs(link)}>${label}</a>` : label;
 };
 
 function fileReferenceRule(state: StateInline, silent: boolean): boolean {
+  // Let markdown-it count the brackets when it scans an enclosing link label.
+  if (silent) return false;
   const start = state.pos;
   if (state.src.charCodeAt(start) !== 0x5b || state.src.charCodeAt(start + 1) !== 0x5b) return false;
   const end = state.src.indexOf("]]", start + 2);
-  if (end < 0) return false;
-  const path = state.src.slice(start + 2, end).trim();
-  if (!safePath(path) || /[\r\n]/.test(path)) return false;
-  if (silent) {
+  if (end < 0 || end + 2 > state.posMax) return false;
+  const rawPath = state.src.slice(start + 2, end).trim();
+  if (/[\r\n]/.test(rawPath)) return false;
+  const file = fileTarget(rawPath, true);
+  if (!file) return false;
+
+  if ((state as StateInline & { linkLevel: number }).linkLevel > 0) {
+    const text = state.push("text", "", 0);
+    text.content = file.path;
     state.pos = end + 2;
     return true;
   }
@@ -155,9 +196,10 @@ function fileReferenceRule(state: StateInline, silent: boolean): boolean {
   const token = state.push("windline_file_ref", "button", 0);
   token.attrSet("type", "button");
   token.attrSet("class", "file-chip");
-  token.attrSet("data-open-file", path);
-  token.attrSet("aria-label", "Open " + path);
-  token.content = path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+  token.attrSet("data-open-file", file.path);
+  if (file.line) token.attrSet("data-line", file.line);
+  token.attrSet("aria-label", "Open " + rawPath);
+  token.content = rawPath.split(/[\\/]/).filter(Boolean).at(-1) ?? rawPath;
   state.pos = end + 2;
   return true;
 }
@@ -643,10 +685,13 @@ function firstPath(value: unknown, depth = 0): string | undefined {
 
 function collectMarkdownReferences(text: string, add: (path: unknown) => void): void {
   const references = /\[\[([^\]\r\n]+)\]\]/g;
-  for (const match of text.matchAll(references)) add(match[1].trim());
-  for (const match of text.matchAll(/(?<!!)\[[^\]\r\n]*\]\(([^\s)]+)\)/g)) {
-    const path = linkedFile(match[1]);
-    if (path) add(path);
+  for (const match of text.matchAll(references)) {
+    const file = fileTarget(match[1].trim(), true);
+    if (file) add(file.path);
+  }
+  for (const match of text.matchAll(/\[[^\]\r\n]*\]\(([^\s)]+)\)/g)) {
+    const file = fileTarget(match[1]);
+    if (file) add(file.path);
   }
 }
 
