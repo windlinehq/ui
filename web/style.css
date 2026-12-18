@@ -336,7 +336,8 @@ code, kbd, .mono { font-family: var(--mono); font-size: .9em; }
   border-bottom: 1px solid transparent; transition: border-color .2s;
 }
 .bar h1 { margin: 0; font-size: 14px; font-weight: 550; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bar .crumb { color: var(--faint); font-weight: 450; }
+.bar .crumb { padding: 0; border: 0; background: none; color: var(--faint); font-weight: 450; }
+.bar .crumb:is(:hover, :focus-visible) { text-decoration: underline; }
 .bar .crumb-sep { color: var(--line-strong); margin: 0 6px; }
 .bar .grow { flex: 1; }
 .bar .nav-open { display: none; margin-left: -6px; }

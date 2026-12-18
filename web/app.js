@@ -356,7 +356,7 @@ function mainChat(r) {
        <button class="ibtn" data-act="session-menu" data-id="${s.id}" aria-label="Session actions" aria-haspopup="menu" aria-expanded="false">${icon("ellipsis")}</button>`
     : "";
   const title = s ? esc(s.title) : "New session";
-  const head = bar(`${s ? kidUp(s) : ""}<h1 data-k="project:${esc(p.id)}" data-fx="rise"><span class="crumb">${esc(p.name)}</span><span class="crumb-sep">/</span><span data-k="session:${s ? s.id : "new"}" data-fx="rise">${s ? kidCrumb(s) : ""}${title}</span></h1>`, right);
+  const head = bar(`${s ? kidUp(s) : ""}<h1 data-k="project:${esc(p.id)}" data-fx="rise"><button type="button" class="crumb" data-act="new" aria-label="New session in ${esc(p.name)}">${esc(p.name)}</button><span class="crumb-sep">/</span><span data-k="session:${s ? s.id : "new"}" data-fx="rise">${s ? kidCrumb(s) : ""}${title}</span></h1>`, right);
   if (!s) {
     const g = greeting();
     return `${head}<div class="landing" data-k="landing"><div class="empty">${windMark()}<h2 data-k="g:${esc(g)}" data-fx="rise">${esc(g)}</h2><p class="sub">Working in <button type="button" class="proj-link" data-act="project-menu" aria-controls="projects" aria-expanded="${!!$(".project-menu")}" aria-label="Switch project: ${esc(p.name)}">${esc(p.name)}</button></p></div>${composer(null)}</div>`;

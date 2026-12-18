@@ -522,9 +522,13 @@ try {
   const createdHash = await page.evaluate(() => location.hash);
   const projectHeading = await page.locator(".bar h1 > .crumb").elementHandle();
   const projectSeparator = await page.locator(".bar h1 > .crumb-sep").elementHandle();
-  await page.evaluate(() => { location.hash = "#/new"; });
-  await page.waitForSelector("#composer");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await click(".bar h1 > .crumb");
+  await page.waitForURL("**/#/new");
+  await page.waitForSelector(".landing #composer");
+  assert.ok(await page.locator("#input").evaluate(el => el === document.activeElement));
   assert.equal(await page.locator("[data-act=approval]").getAttribute("aria-label"), "Approval behavior: Manual");
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate((hash) => { location.hash = hash; }, createdHash);
   await page.locator("#scroll").waitFor();
   assert.equal(await page.locator(".empty .wind-mark").count(), 0);
