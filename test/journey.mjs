@@ -662,7 +662,8 @@ try {
   assert.doesNotMatch(await page.locator(".page").innerText(), /Settings lifetime|Applies now|Save to apply/);
   const formLayout = () => page.locator(".settings-input").evaluateAll(rows => rows.map(row => [row.offsetTop, row.offsetHeight]));
   const cleanLayout = await formLayout();
-  assert.equal(await page.locator(".settings-panel").count(), 2);
+  assert.equal(await page.locator(".settings-panel").count(), 3);
+  assert.equal(await page.locator('[data-setting-id="discovery"]').count(), 1);
   await page.locator('[data-settings-input="queueMode"]').click();
   await page.locator(".choice-menu").getByRole("option", { name: "Interrupt", exact: true }).click();
   await page.waitForTimeout(300);
