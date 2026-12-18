@@ -4,7 +4,7 @@ A web interface for Windline Core that listens on loopback by default. It discov
 
 ## Install from source
 
-Use Bun, Git, and an initialized Windline home. Keep sibling checkouts named `core`, `agent`, and `ui`. This revision links the sibling SDK because it needs its new auth helpers and Agent types. Use Core at `347b30a` or a compatible later revision and Agent at `768f645` or later. Use that Core for the running service as well.
+Use Bun, Git, and an initialized Windline home. Keep sibling checkouts named `core`, `agent`, and `ui`. Bun installs `@windline/sdk` from npm. Use compatible Core and Agent checkouts for the running service and integration tests.
 
 From the UI checkout, with the service stopped, install a fresh copy into the same home as Agent, your inference harness, and your identity provider.
 
@@ -14,11 +14,11 @@ export WINDLINE_HOME="${WINDLINE_HOME:-$HOME/.windline}"
 bun install --frozen-lockfile
 plugin="$WINDLINE_HOME/plugins/windline-ui"
 mkdir "$plugin" &&
-  cp -R windline.json src web "$plugin/" &&
+  cp -R windline.json src web themes "$plugin/" &&
   ln -s "$PWD/node_modules" "$plugin/node_modules"
 ```
 
-Keep the checkout and its dependencies in place. With Core at `df8d551` or later you can also run `windline plugin install --local . --symlink` instead of copying the plugin. The plugin builds its browser bundle at startup. For development, copy changed source and web files into the installed directory and restart the runtime. Use the isolated tests below to run directly from source.
+Keep the checkout and its dependencies in place. With Core at `df8d551` or later you can also run `windline plugin install --local . --symlink` instead of copying the plugin. The plugin builds its browser bundle at startup. For development, copy changed source, web and theme files into the installed directory and restart the runtime. Use the isolated tests below to run directly from source.
 
 ### Local chat with Codex
 
@@ -55,7 +55,18 @@ windline config validate
 windline runtime start
 ```
 
-Open [Windline](http://127.0.0.1:7418/), sign in and add a project. The composer indicates missing run permissions or configuration before sending. The lightning button selects Fast when the provider offers it.
+Open [Windline](http://127.0.0.1:7418/), sign in and add a project. The composer indicates missing run permissions or configuration before sending. Select the model name to turn the composer into a model picker. Changes take effect as you choose them. Press Escape or close the picker to return to your draft and attachments. Reasoning levels and Fast mode appear when supported. Starred models are saved in this browser for your account and appear first the next time you open the picker.
+
+### Approval behavior
+
+Choose an approval mode beside the model picker. New sessions default to Manual. Only the owner can change the mode, and only while the session is idle. The choice persists for that session.
+
+- **Manual** asks about each tool approval request.
+- **Auto** approves exact matches on the operator's allowlist and asks about everything else.
+- **Bypass** approves every permitted tool request. This can allow commands to write files or access the network beyond the initial sandbox.
+- **Restricted** declines tool approval requests.
+
+Other writers use Manual unless the session is Restricted. Tool permissions still apply in all modes. Questions still need an answer, and some native tools can run without asking.
 
 ## Configuration
 
@@ -107,12 +118,16 @@ Disk reads are disabled by default. On Linux with procfs, a file must be a singl
 
 ## Operation and recovery
 
-- Sign-in uses provider forms, additional challenges, redirects, and device codes. Redirect providers must accept the callback at the browser’s origin under `/api/auth/callback` and return their parameters by GET. Only opaque handles go in HttpOnly cookies. Expiry, revocation, logout and plugin shutdown invalidate access. Restarting the UI requires signing in again.
+- Sign-in uses provider forms, additional challenges, redirects, and device codes. Redirect providers must accept the callback at the browser’s origin under `/api/auth/callback` and return their parameters by GET. The UI server keeps the Core token in memory. The browser sends an opaque session ID in the HttpOnly `wl_session` cookie. The UI ignores session IDs in URLs and removes the obsolete `_wl_auth` reload marker from old links. Expiry, revocation, logout and plugin shutdown invalidate access. Restarting the UI requires signing in again.
+- Select the project name in the sidebar to search, switch, add, or edit projects. Select **Choose folder** to browse without leaving the sidebar. **Use this folder** confirms the selection. The back arrow returns to the form without changing it. Select the pencil to type a path, or enter one directly if you lack browsing permission.
+- Drag an idle session onto another session in the same project to nest it. Drag a child to **Move to top level** to detach it. The session menu also offers **Set parent**, **Change parent**, and **Remove parent**. The original source of a fork stays linked.
 - Ctrl/⌘ K opens search, Ctrl/⌘ B toggles the sidebar, Alt ↑ goes to a parent session, and Shift Enter inserts a line break. Use the history filters to restore an archived session. Editing brings a prompt and its attachments back to the composer. Rewinding changes conversation history and leaves workspace files alone.
 - Text drafts and project selection are saved per account in tab session storage. Preferences are local to the browser. Draft file bytes are memory-only and disappear on reload. Sending uploads up to 10 files, 20 MiB each and 50 MiB total. Provider limits may be lower. Sent files load from Agent by session, message, and blob ID.
 - A fetch event stream carries coalesced direct deltas to the submitting owner. On reconnect the UI reconciles Agent history, run status, queue, and pending interactions. A running turn can replay up to four million serialized characters while the same UI process is alive. Other surfaces and shared sessions rely on Agent’s committed messages and events. Agent cancels pending interactions when it restarts.
+- Approval behavior is stored per session. The owner can change it while the session is idle; runs started by other users remain Manual or Restricted. Bypass takes effect as soon as you select it and remains subject to Agent permissions.
 - History pages contain 50 messages. With forward-only Agent versions the server scans in bounded pages to find the tail. Long histories can take longer there. Older child sessions without verified parent run IDs are grouped as linked children. Context counts depend on provider usage reports.
-- Settings changes marked live take effect through the provider. Save or discard configured changes before reloading. Preserving unsaved changes across restart depends on the provider. A conflict, an expired session, or an uncertain action result requires reviewing the latest state. Mutations are never automatically replayed.
+- Turn on **Settings → Chat → Show token usage** to see provider-reported counts beneath each reply’s model name. This preference defaults to off and stays in this browser.
+- Some settings take effect immediately. When a provider stages changes, use the floating bar to save or discard them before reloading. Preserving unsaved changes across restart depends on the provider. A conflict, an expired session, or an uncertain action result requires reviewing the latest state. Mutations are never automatically replayed.
 
 ## Development and verification
 
