@@ -224,9 +224,39 @@ function queueHtml(s) {
     .join("");
 }
 
-// Only shorten known provider text. Hooks can change the prompt independently
-// of the metadata, so never substitute a command that isn't in the request.
-function approvalHtml({ prompt, metadata = {}, caller }) {
+// Agent redacts sensitive fields before writing the arguments to the prompt.
+// Hooks can edit it independently of metadata. Only reformat an exact match.
+function toolApprovalHtml({ prompt, metadata, operationRef }) {
+  const { toolProvider, toolName, nativeTool } = metadata || {};
+  if (operationRef?.kind !== "tool_call" || nativeTool) return;
+  if (typeof toolProvider !== "string" || !toolProvider || typeof toolName !== "string" || !toolName) return;
+  const name = `${toolProvider}/${toolName}`;
+  const prefix = `Allow ${name}?\n`;
+  if (!prompt.startsWith(prefix)) return;
+  const raw = prompt.slice(prefix.length);
+  let json;
+  try {
+    const input = JSON.parse(raw);
+    if (JSON.stringify(input) !== raw) return;
+    json = JSON.stringify(input, null, 2);
+  } catch {
+    return;
+  }
+  return {
+    content: `<div class="ask-h tool-approval-title" id="ask-h">
+        ${icon("shield-check")}<span>Allow agent to call <strong><bdi>${esc(name)}</bdi>?</strong></span>
+      </div>
+      <div class="tool-data-label" id="tool-data-label">Tool Data:</div>
+      <pre class="tool-data" dir="ltr" tabindex="0" aria-labelledby="tool-data-label"><code>${esc(json)}</code></pre>`,
+    disclosure: "",
+  };
+}
+
+// Only shorten known provider text. Never substitute a command that isn't in the request.
+function approvalHtml(ask) {
+  const tool = toolApprovalHtml(ask);
+  if (tool) return tool;
+  const { prompt, metadata = {}, caller } = ask;
   const id = providerName(String(caller || "").replace(/^plugin:/, "") || String(metadata.provider || ""));
   const provider = providerBrands[id]?.name || id;
   let title = "Allow this action?", body = prompt, command = "", cwd = "", details = "";

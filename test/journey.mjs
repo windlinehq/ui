@@ -117,6 +117,14 @@ async function checkApprovalRequest() {
   const demo = await browser.newPage({ storageState: await page.context().storageState() });
   demo.setDefaultTimeout(5500);
   demo.on("pageerror", error => errors.push(error.message));
+  const input = { query: "latest news headlines today", category: "news", recency: "day", numResults: 5 };
+  const target = "windline-search-exa/web_search";
+  const tool = {
+    caller: "plugin:windline-ui", operationRef: { kind: "tool_call", id: "search" },
+    metadata: { toolProvider: "windline-search-exa", toolName: "web_search" },
+  };
+  const toolPrompt = `Allow ${target}?\n${JSON.stringify(input)}`;
+  const longInput = { query: "<img src=x>" + "x".repeat(500), nested: { token: "[redacted]" } };
   const command = "/bin/bash -lc 'pwd; ls -la; find . -maxdepth 2 -type f | sort | head -80'";
   const cwd = "/workspace/windline";
   const prompt = [
@@ -130,6 +138,9 @@ async function checkApprovalRequest() {
     { prompt: prompt.replace("Proposed", 'Codex reason: Check <img src=x>\nAdditional permissions: network\nProposed'),
       metadata: { nativeTool: "command", command, cwd, actionKind: "command" } },
     { prompt: "Check this request\n" + "long input\n".repeat(60), metadata: { nativeTool: "command", command, cwd } },
+    { ...tool, prompt: toolPrompt },
+    { ...tool, prompt: `Allow ${target}?\n${JSON.stringify(longInput)}` },
+    { ...tool, prompt: toolPrompt + "\nReview the destination before approving." },
   ];
   const answers = [];
   try {
@@ -138,13 +149,14 @@ async function checkApprovalRequest() {
       const data = await response.json();
       const request = requests[answers.length];
       data.state.interactions = request ? [{
-        ...request, caller: "plugin:windline-codex", sessionId: data.state.session.id,
+        caller: "plugin:windline-codex", ...request, sessionId: data.state.session.id,
         interactionId: "ask-" + answers.length, kind: "approval", expiresAt: new Date(Date.now() + 60000).toISOString(),
       }] : [];
       await route.fulfill({ response, json: data });
     });
     await demo.route("**/api/respondToInteraction", async route => {
-      const { interactionId, approved } = route.request().postDataJSON();
+      const { interactionId, approved, operationRef } = route.request().postDataJSON();
+      assert.deepEqual(operationRef, requests[answers.length].operationRef);
       answers.push([interactionId, approved]);
       await route.fulfill({ json: { accepted: true } });
     });
@@ -171,8 +183,31 @@ async function checkApprovalRequest() {
     assert.ok(await card.locator(".ask").evaluate(el => el.scrollHeight > el.clientHeight));
     assert.ok(await card.locator(".ask-actions").evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
     await card.getByText("Deny").click();
+    await card.getByText(`Allow agent to call ${target}?`, { exact: true }).waitFor();
+    assert.equal(await card.locator(".ask-h small").count(), 0);
+    await card.getByText("Tool Data:", { exact: true }).waitFor();
+    const code = card.locator(".tool-data code");
+    assert.equal(await code.textContent(), JSON.stringify(input, null, 2));
+    await demo.waitForTimeout(400);
+    await demo.screenshot({ path: join(output, "approval-tool-mobile.png") });
+    await demo.setViewportSize({ width: 1280, height: 800 });
+    await demo.waitForTimeout(400);
+    await demo.screenshot({ path: join(output, "approval-tool.png") });
+    await card.getByText("Allow once").click();
+    await code.filter({ hasText: "[redacted]" }).waitFor();
+    assert.equal(await code.textContent(), JSON.stringify(longInput, null, 2));
+    assert.equal(await card.locator("img").count(), 0);
+    await demo.setViewportSize({ width: 320, height: 640 });
+    assert.ok(await card.locator(".tool-data").evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight));
+    assert.ok(await card.locator(".ask-actions").evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+    await card.getByText("Deny").click();
+    await card.getByText(/Review the destination/).waitFor();
+    assert.equal(await card.locator(".tool-data").count(), 0);
+    await card.getByText("Deny").click();
     await card.waitFor({ state: "detached" });
-    assert.deepEqual(answers, [["ask-0", false], ["ask-1", true], ["ask-2", false]]);
+    assert.deepEqual(answers, [
+      ["ask-0", false], ["ask-1", true], ["ask-2", false], ["ask-3", true], ["ask-4", false], ["ask-5", false],
+    ]);
   } finally {
     await demo.close();
   }

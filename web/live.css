@@ -283,6 +283,31 @@
   font-weight: 450;
 }
 .approval-request pre code { font: inherit; }
+.approval-request .ask:has(> .tool-data) {
+  display: flex;
+  flex-direction: column;
+}
+.ask .tool-approval-title {
+  align-items: flex-start;
+  white-space: normal;
+  font-weight: 500;
+}
+.tool-approval-title .icon { margin-top: 2px; }
+.tool-approval-title strong {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  font-weight: 600;
+}
+.tool-data-label { margin-top: 12px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.ask pre.tool-data {
+  margin-top: 5px;
+  min-height: 3.5em;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  outline-offset: -2px;
+}
 .approval-cwd {
   display: flex;
   align-items: baseline;
