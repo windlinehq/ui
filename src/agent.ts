@@ -1,3 +1,4 @@
+import { warn } from "./log";
 import type { AgentScope, PluginContext, SessionState } from "@windline/sdk";
 import { z } from "zod";
 import type { Events } from "./events";
@@ -7,6 +8,7 @@ import { readText } from "./files";
 const readHistory = historyReader();
 const id = z.string().min(1).max(512);
 const sid = z.string().regex(/^[a-zA-Z0-9_-]{1,256}$/);
+const approvalMode = z.enum(["manual", "auto", "bypass", "restricted"]);
 const session = z.strictObject({ sessionId: sid });
 const model = z.strictObject({
   provider: id,
@@ -50,7 +52,10 @@ export async function dispatch(
 ) {
   const { token, userId } = identity;
   const plugin = ctx.scopes.providers("agent@1")[0];
-  if (!plugin) throw new ClientError("Agent is unavailable.");
+  if (!plugin) {
+    warn(ctx, "No agent provider is available.");
+    throw new ClientError("Agent is unavailable.");
+  }
   const { delegation } = ctx.tokens.signDelegation({ token, plugin });
   const auth = { delegation };
   const handle = ctx.scope("agent@1");
@@ -62,7 +67,10 @@ export async function dispatch(
       const { cursor } = z.strictObject({ cursor: id.optional() }).parse(body);
       const [projects, models, page] = await Promise.all([
         cursor ? undefined : call("listProjects", auth),
-        cursor ? undefined : call("listModels", { ...auth, checkAccess: true }).catch(() => []),
+        cursor ? undefined : call("listModels", { ...auth, checkAccess: true }).catch(() => {
+          warn(ctx, "Model listing failed. Loading workspace without models.");
+          return [];
+        }),
         call("listSessions", { cursor, limit: 150, delegation }),
       ]);
       const sessions = await Promise.all(
@@ -99,14 +107,19 @@ export async function dispatch(
       );
       const ids = new Set(messages.flatMap((m) => (m.runId ? [m.runId] : [])));
       if (state.activeRunId) ids.add(state.activeRunId);
+      let failedLookups = 0;
       const runs = await Promise.all(
         [...ids].map(async (runId) => {
-          const run = await call("getRun", runId, auth).catch(() => null);
+          const run = await call("getRun", runId, auth).catch(() => {
+            failedLookups++;
+            return null;
+          });
           if (!run || run.sessionId !== sessionId) return null;
           const { toolResult, ...small } = run;
           return { ...small, model: references.get(runId) };
         }),
       );
+      if (failedLookups) warn(ctx, `History loaded with ${failedLookups} failed run lookups.`);
       return {
         state,
         messages,
@@ -124,24 +137,38 @@ export async function dispatch(
     case "deleteProject":
       return call(method, z.strictObject({ projectId: sid }).parse(body).projectId, auth);
     case "createSession": {
-      const data = z.strictObject({ projectId: sid, title: id, model: model.optional() }).parse(body);
-      return call(method, { ...data, delegation });
+      const data = z.strictObject({
+        projectId: sid,
+        title: id,
+        model: model.optional(),
+        approvalMode: approvalMode.optional(),
+      }).parse(body);
+      const input = { ...data, delegation };
+      return call(method, input);
     }
     case "updateSession": {
-      const { sessionId, patch } = session
+      const { sessionId, patch, approvalMode: nextApprovalMode } = session
         .extend({
           patch: z.strictObject({
             title: id.optional(),
             status: z.enum(["active", "archived"]).optional(),
             projectId: sid.optional(),
+            parentSessionId: sid.nullable().optional(),
             pinned: z.boolean().optional(),
-          }),
+          }).optional(),
+          approvalMode: approvalMode.optional(),
         })
         .parse(body);
-      const { pinned, ...changes } = patch;
+      if (!patch && nextApprovalMode === undefined) throw new ClientError("Provide session changes.");
+      const { pinned, ...changes } = patch ?? {};
       const metadata =
         pinned === undefined ? undefined : { ...(await getState(sessionId)).session.metadata, uiPinned: pinned };
-      return call(method, sessionId, { ...changes, ...(metadata ? { metadata } : {}) }, auth);
+      const update = {
+        ...changes,
+        ...(nextApprovalMode === undefined ? {} : { approvalMode: nextApprovalMode }),
+        ...(metadata ? { metadata } : {}),
+      };
+      return call(method, sessionId, update, auth);
     }
     case "deleteSession":
       return call(method, session.parse(body).sessionId, auth);

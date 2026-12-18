@@ -374,10 +374,7 @@ export function map(
       turn.failed = run.error || run.errorCode || "Run failed";
     if (run.endedAt) turn.endAt = Math.max(turn.endAt ?? 0, time(run.endedAt));
     if (run.startedAt && run.endedAt) turn.took = elapsed(time(run.startedAt), time(run.endedAt));
-    if (run.usage) {
-      turn.usage = { ...run.usage };
-      setUsageStep(turn, run.usage);
-    }
+    if (run.usage) turn.usage = { ...run.usage };
     if (turn.live) turn.endAt = undefined;
   }
 
@@ -468,14 +465,10 @@ function applyLiveDeltas(
       extractChangedFiles(output, registerFile);
     } else if (delta.type === "usage") {
       turn.usage = { ...delta.usage };
-      setUsageStep(turn, delta.usage);
     } else if (delta.type === "compaction") {
       turn.steps.push({ kind: "compaction", label: "Context compacted by harness" });
     } else if (delta.type === "finish") {
-      if (delta.usage) {
-        turn.usage = { ...delta.usage };
-        setUsageStep(turn, delta.usage);
-      }
+      if (delta.usage) turn.usage = { ...delta.usage };
       if (delta.outcome === "cancelled") turn.stopped = true;
       if (delta.outcome === "failed") turn.failed = delta.error || delta.errorCode || "Run failed";
       turn.live = false;
@@ -519,25 +512,6 @@ function appendToAssistantBlock(turn: MutableTurn, text: string): void {
 function appendNotice(turn: MutableTurn, level: "info" | "warn" | "error", text: string): void {
   const label = level === "warn" ? "Warning" : level === "error" ? "Error" : "Notice";
   turn.blocks.push({ p: "> **" + label + ":** " + text });
-}
-
-function setUsageStep(turn: MutableTurn, usage: TranscriptTurn["usage"]): void {
-  if (!usage) return;
-  const detail = number(usage.inputTokens) + " in · " + number(usage.outputTokens) + " out";
-  const step = turn.steps.find((item) => item.kind === "usage");
-  if (step) {
-    step.detail = detail;
-    step.output = usageDetails(usage);
-  } else turn.steps.push({ kind: "usage", label: "Token usage", detail, output: usageDetails(usage) });
-}
-
-function usageDetails(usage: NonNullable<TranscriptTurn["usage"]>): string {
-  const values = ["Input tokens: " + number(usage.inputTokens), "Output tokens: " + number(usage.outputTokens)];
-  if (usage.reasoningTokens !== undefined) values.push("Reasoning tokens: " + number(usage.reasoningTokens));
-  if (usage.cacheReadTokens !== undefined) values.push("Cache read: " + number(usage.cacheReadTokens));
-  if (usage.cacheWriteTokens !== undefined) values.push("Cache write: " + number(usage.cacheWriteTokens));
-  if (usage.contextTokens !== undefined) values.push("Context tokens: " + number(usage.contextTokens));
-  return values.join("\n");
 }
 
 function contentText(parts: Extract<MessagePart, { type: "tool_result" }>["content"]): string {
@@ -850,10 +824,6 @@ function elapsed(start: number, end: number): string | undefined {
 function time(value: string): number {
   const result = Date.parse(value);
   return Number.isFinite(result) ? result : 0;
-}
-
-function number(value: number): string {
-  return new Intl.NumberFormat("en").format(value);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

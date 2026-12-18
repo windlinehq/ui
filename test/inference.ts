@@ -77,6 +77,8 @@ function usageFor(request: InferenceRunRequest, text: string, thoughts: string):
     inputTokens: Math.max(1, Math.ceil(input / 4)),
     outputTokens: Math.ceil(text.length / 4),
     reasoningTokens: Math.ceil(thoughts.length / 4),
+    // The active turn can have a different capacity from the catalog.
+    contextWindow: 28_000,
     contextTokens: Math.max(1, Math.ceil((input + text.length + thoughts.length) / 4)),
   };
 }

@@ -145,6 +145,7 @@ test("maps messages, tools, notices, compaction, usage, attachments and changed 
   });
   expect(turn.blocks.map((block) => block.p).join("\n")).toContain("Updated the file.");
   expect(turn.blocks.map((block) => block.p).join("\n")).toContain("Warning:");
+  expect(turn.steps.some((step) => step.kind === "usage")).toBe(false);
   expect(turn.steps.filter((step) => step.kind === "compaction")).toHaveLength(1);
   expect(turn.steps.find((step) => step.kind === "think")?.output).toBe("Inspect the file first.");
   const command = turn.steps.find((step) => step.label === "Run command");
@@ -218,6 +219,16 @@ test("merges live deltas into the matching turn and reports cancellation", () =>
   expect(turn.steps.find((step) => step.kind === "think")?.output).toBe("Checking. Waiting.");
   expect(turn.steps.find((step) => step.label === "Run command")?.detail).toBe("Cancelled");
   expect(turn.usage).toEqual({ inputTokens: 20, outputTokens: 8 });
+  expect(turn.steps.some((step) => step.kind === "usage")).toBe(false);
+});
+
+test("usage alone never creates work and the final count replaces the streamed count", () => {
+  const deltas: TurnStreamDelta[] = [{ type: "usage", usage: { inputTokens: 50, outputTokens: 1 } }];
+  const live = { runId: "usage-only", deltas };
+  expect(map([], [], live).turns[0]).toMatchObject({ live: true, steps: [] });
+  const usage = { inputTokens: 50, outputTokens: 5, cacheReadTokens: 20 };
+  deltas.push({ type: "finish", outcome: "completed", usage });
+  expect(map([], [], live).turns[0]).toMatchObject({ live: false, steps: [], usage });
 });
 
 test("keeps queued and failed run states distinct", () => {

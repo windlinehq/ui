@@ -79,7 +79,15 @@ test("Core, localauth, UI and Agent exchange delegated messages, files and setti
     expect(models.length).toBeGreaterThan(0);
     const available = models.find((item) => item.id === inferenceModel)!;
     const model = { provider: available.provider, model: available.id };
-    const session = await call<Session>("createSession", { projectId: project.id, title: "Review notes", model });
+    const session = await call<Session & { approvalMode?: string }>("createSession", {
+      projectId: project.id, title: "Review notes", model, approvalMode: "auto",
+    });
+    expect(session.approvalMode).toBe("auto");
+    const defaultApprovalSession = await call<Session & { approvalMode?: string }>("createSession", {
+      projectId: project.id, title: "Default approval mode",
+    });
+    expect(defaultApprovalSession.approvalMode).toBe("manual");
+    await call("deleteSession", { sessionId: defaultApprovalSession.id });
     const sessionId = session.id;
     await writeFile(join(workspaceDir, "notes.md"), "Hello");
     expect(await call("file", { sessionId, path: "notes.md" })).toEqual({ text: "Hello" });
@@ -118,6 +126,10 @@ test("Core, localauth, UI and Agent exchange delegated messages, files and setti
     expect(history.runs[0]?.status).toBe("completed");
     expect(streaming).toBeTrue();
     expect(history.messages.some((m) => m.role === "assistant")).toBeTrue();
+    const approvalUpdated = await call<Session & { approvalMode?: string }>("updateSession", {
+      sessionId, approvalMode: "restricted",
+    });
+    expect(approvalUpdated.approvalMode).toBe("restricted");
     expect(
       (await call<History>("history", { sessionId, beforeSeq: history.messages[0].seq })).messages,
     ).toHaveLength(0);
