@@ -92,7 +92,11 @@ test("Core, localauth, UI and Agent exchange delegated messages, files and setti
     const sessionId = session.id;
     await writeFile(join(workspaceDir, "notes.md"), "Hello");
     expect(await call("file", { sessionId, path: "notes.md" })).toEqual({ text: "Hello" });
-    expect((await post("file", { sessionId, path: "../config.toml" })).ok).toBeFalse();
+    for (const path of [join(workspaceDir, "missing.md"), "../config.toml", "../missing.md"]) {
+      const result = await post("file", { sessionId, path });
+      expect(result.status).toBe(400);
+      expect(await result.json()).toEqual({ error: "File not found in the allowed folders. Check the path in the link." });
+    }
     expect(
       (await post("sendMessage", { sessionId, triggerContext: {}, parts: [{ type: "text", text: "bypass" }] }))
         .status,

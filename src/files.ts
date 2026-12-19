@@ -2,6 +2,9 @@ import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { relative, resolve, isAbsolute, sep } from "node:path";
 
+// Missing and out-of-scope paths must be indistinguishable to the browser.
+export class PreviewPathError extends Error {}
+
 export function inside(root: string, path: string) {
   const part = relative(root, path);
   return part !== ".." && !part.startsWith(".." + sep) && !isAbsolute(part);
@@ -31,9 +34,11 @@ export async function readPreview(
   const permitted = (target: string) => roots.some((root) => isAbsolute(root) && inside(resolve(root), target));
   const base = restrictFilesToWorkspace ? await realpath(workspace) : workspace;
   if (restrictFilesToWorkspace && !permitted(base)) throw new Error("Outside permitted roots");
-  const file = await realpath(resolve(base, path));
-  if (!permitted(file)) throw new Error("Outside permitted roots");
-  if (restrictFilesToWorkspace && !inside(base, file)) throw new Error("Outside workspace");
+  const file = await realpath(resolve(base, path)).catch(() => {
+    throw new PreviewPathError("Cannot resolve file");
+  });
+  if (!permitted(file)) throw new PreviewPathError("Outside permitted roots");
+  if (restrictFilesToWorkspace && !inside(base, file)) throw new PreviewPathError("Outside workspace");
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await handle.stat();
