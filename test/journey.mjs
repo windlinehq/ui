@@ -901,6 +901,17 @@ try {
   assert.ok(await projectHeading.evaluate(el => el.isConnected));
   assert.ok(await projectSeparator.evaluate(el => el.isConnected));
   await page.waitForSelector(".reply-meta");
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: async text => { window.copiedText = text; } },
+  }));
+  const copyCode = page.getByRole("button", { name: "Copy code" });
+  assert.equal(await copyCode.evaluate(el => getComputedStyle(el).opacity), "1");
+  await copyCode.focus();
+  await copyCode.press("Enter");
+  await copyCode.locator('use[href="#i-check"]').waitFor({ state: "attached" });
+  assert.equal(await page.evaluate(() => window.copiedText), "bun test\nbun run typecheck");
+  await page.getByRole("button", { name: "Copy reply" }).click();
+  assert.ok((await page.evaluate(() => window.copiedText)).includes("```sh\nbun test\nbun run typecheck\n```"));
   await page.reload();
   await page.waitForSelector(".reply-meta");
   await page.waitForSelector('[data-act=approval][data-approval="auto"]:enabled');

@@ -1,5 +1,5 @@
-import MarkdownIt, { type StateInline } from "markdown-it";
-import Token from "markdown-it/lib/token.mjs";
+import { markdown } from "./markdown/md-render";
+import { fileRef, safePath } from "./markdown/file-ref";
 import type { Message, MessagePart, ModelRef, RunRecord, TurnStreamDelta } from "@windline/sdk";
 
 interface JobCompletion {
@@ -96,124 +96,7 @@ interface MutableTurn extends TranscriptTurn {
   breakBefore?: boolean;
 }
 
-const markdownParser = new MarkdownIt({
-  html: false,
-  linkify: false,
-  typographer: false,
-  breaks: false,
-});
-
-markdownParser.validateLink = (url: string): boolean => {
-  const candidate = url.trim().replace(/[\u0000-\u0020\u007f]+/g, "");
-  if (!candidate || candidate.startsWith("//")) return false;
-  const colon = candidate.indexOf(":");
-  if (colon >= 0 && /%(?:0[0-9a-f]|1[0-9a-f]|7f)/i.test(candidate.slice(0, colon))) return false;
-  const scheme = /^([a-z][a-z\d+.-]*):/i.exec(candidate)?.[1]?.toLowerCase();
-  return scheme ? ["http", "https", "mailto", "tel"].includes(scheme) : true;
-};
-
-markdownParser.inline.ruler.before("emphasis", "windline_file_ref", fileReferenceRule);
-markdownParser.renderer.rules.windline_file_ref = (tokens, index, _options, _env, renderer) => {
-  const token = tokens[index];
-  return (
-    "<button" + renderer.renderAttrs(token) + ">" + markdownParser.utils.escapeHtml(token.content) + "</button>"
-  );
-};
-
-function relativeLink(href: string): boolean {
-  return !/^(?:[a-z][a-z\d+.-]*:|\/\/|#|\?)/i.test(href);
-}
-
-function fileTarget(href: string, reference = false) {
-  if (!reference && !relativeLink(href)) return;
-  try {
-    // Double-bracket references contain literal file names, not URL-encoded paths.
-    const decoded = reference ? href : decodeURIComponent(href.split(/[?#]/, 1)[0]);
-    const line = /#L([1-9]\d*)$/i.exec(href)?.[1] ?? /:([1-9]\d*)$/.exec(decoded)?.[1];
-    const path = safePath(decoded.replace(/^\.\//, "").replace(/(?::|#L)[1-9]\d*$/i, ""));
-    if (path) return { path, line };
-  } catch {
-    // An invalid percent escape cannot identify a workspace file.
-  }
-}
-
-function previewLink(token: Token, href: string) {
-  const file = fileTarget(href);
-  if (file) {
-    token.attrSet("class", "file-chip");
-    token.attrSet("data-open-file", file.path);
-    if (file.line) token.attrSet("data-line", file.line);
-  } else if (/^https?:/i.test(href) && URL.canParse(href)) {
-    token.attrSet("data-open-url", href);
-    token.attrSet("rel", "noopener noreferrer");
-    token.attrSet("target", "_blank");
-  } else {
-    // Leave mailto:, tel: and in-page navigation to the browser.
-    if (relativeLink(href)) token.attrs = token.attrs?.filter(([key]) => key !== "href") ?? null;
-    return false;
-  }
-  return true;
-}
-
-markdownParser.renderer.rules.link_open = (tokens, index, options, _env, renderer) => {
-  const token = tokens[index];
-  previewLink(token, token.attrGet("href") ?? "");
-  return renderer.renderToken(tokens, index, options);
-};
-
-// An image inside a link contributes its label to the enclosing anchor.
-function insideLink(tokens: Token[], index: number) {
-  for (let i = index - 1; i >= 0 && tokens[index].level; i--) {
-    if (tokens[i].type === "link_open") return true;
-    if (tokens[i].type === "link_close" || tokens[i].level === 0) break;
-  }
-  return false;
-}
-
-markdownParser.renderer.rules.image = (tokens, index, _options, _env, renderer) => {
-  const token = tokens[index];
-  const href = token.attrGet("src") ?? "";
-  const label = markdownParser.utils.escapeHtml(token.content || href.split("/").at(-1) || href);
-  if (insideLink(tokens, index)) return label;
-  const link = new Token("link_open", "a", 1);
-  link.attrSet("href", href);
-  return previewLink(link, href) ? `<a${renderer.renderAttrs(link)}>${label}</a>` : label;
-};
-
-function fileReferenceRule(state: StateInline, silent: boolean): boolean {
-  // Let markdown-it count the brackets when it scans an enclosing link label.
-  if (silent) return false;
-  const start = state.pos;
-  if (state.src.charCodeAt(start) !== 0x5b || state.src.charCodeAt(start + 1) !== 0x5b) return false;
-  const end = state.src.indexOf("]]", start + 2);
-  if (end < 0 || end + 2 > state.posMax) return false;
-  const rawPath = state.src.slice(start + 2, end).trim();
-  if (/[\r\n]/.test(rawPath)) return false;
-  const file = fileTarget(rawPath, true);
-  if (!file) return false;
-
-  if ((state as StateInline & { linkLevel: number }).linkLevel > 0) {
-    const text = state.push("text", "", 0);
-    text.content = file.path;
-    state.pos = end + 2;
-    return true;
-  }
-
-  const token = state.push("windline_file_ref", "button", 0);
-  token.attrSet("type", "button");
-  token.attrSet("class", "file-chip");
-  token.attrSet("data-open-file", file.path);
-  if (file.line) token.attrSet("data-line", file.line);
-  token.attrSet("aria-label", "Open " + rawPath);
-  token.content = rawPath.split(/[\\/]/).filter(Boolean).at(-1) ?? rawPath;
-  state.pos = end + 2;
-  return true;
-}
-
-/** Render Markdown without accepting HTML or active image embeds. */
-export function markdown(source: string): string {
-  return markdownParser.render(source);
-}
+export { markdown };
 
 /**
  * Convert SDK history and one optional direct stream into the compact turn model used by the UI.
@@ -739,11 +622,11 @@ function firstPath(value: unknown, depth = 0): string | undefined {
 function collectMarkdownReferences(text: string, add: (path: unknown) => void): void {
   const references = /\[\[([^\]\r\n]+)\]\]/g;
   for (const match of text.matchAll(references)) {
-    const file = fileTarget(match[1].trim(), true);
+    const file = fileRef(match[1].trim(), true);
     if (file) add(file.path);
   }
   for (const match of text.matchAll(/\[[^\]\r\n]*\]\(([^\s)]+)\)/g)) {
-    const file = fileTarget(match[1]);
+    const file = fileRef(match[1]);
     if (file) add(file.path);
   }
 }
@@ -901,14 +784,6 @@ function diffLabel(change: { add: number; del: number }): string {
     (change.add && change.del ? " " : "") +
     (change.del ? "−" + change.del : "")
   );
-}
-
-function safePath(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const path = value.trim().replace(/\\/g, "/");
-  if (!path || path.includes("\0") || /^(?:https?:|data:|javascript:|file:)/i.test(path)) return undefined;
-  if (path.split("/").includes("..")) return undefined;
-  return path;
 }
 
 function language(path: string): string {

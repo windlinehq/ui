@@ -1,3 +1,6 @@
+.prose :is(p, li) { white-space: pre-wrap; }
+.prose .md-task { list-style: none; }
+.prose .md-task > input { margin: 0 6px 0 0; }
 .prose :is(h1, h2, h3, h4, h5, h6) {
   margin: 18px 0 8px;
   color: var(--text);
@@ -5,7 +8,7 @@
   line-height: 1.4;
   font-weight: 600;
 }
-.prose :is(h1, h2) { font-size: calc(1em + 1px); }
+.prose :is(h1, h2) { font-size: 1.15em; }
 .prose :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
 .prose ol { margin: 0 0 12px; padding-left: 22px; }
 .prose ol li { margin: 4px 0; padding-left: 2px; }
@@ -13,13 +16,33 @@
 .prose blockquote {
   margin: 10px 0 12px;
   padding: 2px 0 2px 12px;
-  border-left: 2px solid var(--line-strong);
+  border-left: 3px solid var(--line-strong);
   color: var(--muted);
 }
 .prose blockquote > :last-child { margin-bottom: 0; }
+.prose .code-block {
+  position: relative;
+  margin: 0 0 10px;
+}
+.prose .code-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  color: var(--faint);
+  opacity: 0;
+  transition: opacity .15s;
+}
+.prose .code-block:hover .code-copy,
+.prose .code-copy:is(:focus-visible, .is-done) { opacity: 1; }
+.prose .code-copy:is(:hover, .is-done) { color: var(--text); }
+@media (hover: none), (pointer: coarse), (max-width: 720px) {
+  .prose .code-copy { opacity: 1; }
+}
 .prose pre {
   max-width: 100%;
-  margin: 10px 0 14px;
+  margin: 0;
+  padding-right: 36px;
+  min-height: 38px;
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: var(--r-control);
@@ -29,20 +52,30 @@
   tab-size: 2;
 }
 .prose pre code {
+  overflow-x: auto;
   display: block;
   padding: 10px 12px;
   background: none;
   font: inherit;
   white-space: pre;
 }
+.prose .md-table {
+  overflow-x: auto;
+  margin: 0 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+}
 .prose table {
   width: 100%;
-  margin: 10px 0 14px;
+  margin: 0;
   border-collapse: collapse;
   font-size: calc(1em - 1px);
 }
-.prose :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
-.prose th { color: var(--muted); font-weight: 550; }
+.prose :is(th, td) { padding: 7px 12px; text-align: left; }
+.prose th { background: var(--sunken); border-bottom: 1px solid var(--line); font-weight: 600; }
+.prose tr + tr td { border-top: 1px solid var(--line); }
+.prose .md-table .ta-c { text-align: center; }
+.prose .md-table .ta-r { text-align: right; }
 .prose hr { height: 1px; margin: 16px 0; border: 0; background: var(--line); }
 .turn + .job-turn { margin-top: 14px; }
 /* A job interrupt is a row between runs, with the same spacing on both sides. */
