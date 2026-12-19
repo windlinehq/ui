@@ -2,14 +2,15 @@ import { markdown } from "./markdown/md-render";
 import { fileRef, safePath } from "./markdown/file-ref";
 import type { Message, MessagePart, ModelRef, RunRecord, ToolResult, TurnStreamDelta } from "@windline/sdk";
 
-interface JobCompletion {
+type JobCompletion = {
   messageId: string;
   at: number;
   tool: string;
   id: string;
-  status: "exited" | "timed_out" | "lost" | "killed";
-  exit?: number;
-}
+} & (
+  | { status: "exited" | "timed_out" | "lost" | "killed"; exit?: number }
+  | { status: "completed" | "failed"; sessionId: string; output: string; exit?: never }
+);
 
 export type TranscriptBlock = { p: string };
 
@@ -481,12 +482,24 @@ function applyLiveDeltas(
   }
 }
 
+// Agent uses UUIDs for both the child session and its run.
+const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const childNotice = new RegExp(`^Subagent (${uuid}) \\(run (${uuid})\\) (completed\\.\\n|failed\\. )([\\s\\S]+)$`);
+
 // Agent stores job interrupts as a single internal text part. Match only its
 // complete envelope so quoted notifications and ordinary messages stay prose.
 function jobCompletion(message: Message): JobCompletion | undefined {
   if (message.role !== "user" || message.kind !== "internal" || !message.untrusted || message.parts.length !== 1) return;
   const part = message.parts[0];
   if (part.type !== "text") return;
+  const child = childNotice.exec(part.text);
+  if (child) {
+    const [, sessionId, id, outcome, output] = child;
+    return {
+      messageId: message.id, at: time(message.createdAt), tool: "subagent", sessionId, id,
+      status: outcome.startsWith("completed") ? "completed" : "failed", output,
+    };
+  }
   const match = /^Background (\S+) job ([A-Za-z0-9_-]{1,128}) finished \((exited|timed_out|lost|killed|exit code (-?\d+))\)\.$/.exec(part.text);
   if (!match) return;
   const [, tool, id, status, code] = match;

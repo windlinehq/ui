@@ -509,21 +509,24 @@ function blocks(t) {
 function replyText(t) { return t.blocks.map(b=>b.p).filter(Boolean).join("\n\n"); }
 
 function jobRow(job) {
+  const child = job.status === "completed" || job.status === "failed";
   const failed = job.exit !== undefined && job.exit !== 0;
   const outcome = { exited: failed ? "failed" : "finished", timed_out: "timed out", lost: "lost", killed: "killed" }[job.status];
-  const tool = titleCase(job.tool);
-  const tone = job.exit === 0 ? "success" : job.status === "exited" && !failed ? "neutral" : "error";
+  const label = child ? `Subagent ${job.status}` : `${titleCase(job.tool)} job ${outcome}`;
+  const tone = job.status === "completed" || job.exit === 0 ? "success" : job.status === "exited" && !failed ? "neutral" : "error";
   const glyph = tone === "success" ? "circle-check" : tone === "neutral" ? "terminal" : "circle-alert";
+  const idRow = (name, id) => `<div class="job-info">${name} ID <code>${esc(id)}</code>
+    <button class="ibtn sm" data-act="copy" data-text="${esc(id)}" aria-label="Copy ${name.toLowerCase()} ID" title="Copy ${name.toLowerCase()} ID">${icon("copy")}</button>
+  </div>`;
   // The keyed, immutable disclosure keeps its native open state during streaming.
   return `<details class="job-event" data-k="job:${esc(job.messageId)}" data-sig="${esc(job.messageId)}:${state.settings.timeFormat}" data-tone="${tone}">
     <summary>
-      ${icon(glyph, "outcome")}<span class="job-label">${esc(tool)} job ${outcome}</span>
+      ${icon(glyph, "outcome")}<span class="job-label">${esc(label)}</span>
       ${job.exit !== undefined ? `<span class="job-exit">exit ${esc(job.exit)}</span>` : ""}
       ${icon("chevron-right", "chev")}<span class="job-rule"></span><time>${clock(job.at)}</time>
     </summary>
-    <div class="job-info">Job ID <code>${esc(job.id)}</code>
-      <button class="ibtn sm" data-act="copy" data-text="${esc(job.id)}" aria-label="Copy job ID" title="Copy job ID">${icon("copy")}</button>
-    </div>
+    ${child ? `<div class="job-output">${esc(job.output)}</div>
+      ${idRow("Session", job.sessionId)}${idRow("Run", job.id)}` : idRow("Job", job.id)}
   </details>`;
 }
 

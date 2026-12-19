@@ -228,6 +228,39 @@ test("keeps background job events between the original reply and the resumed str
   expect(map(messages, [], live).turns[1].blocks).toEqual(turns[1].blocks);
 });
 
+test("subagent results stay in interrupt rows, separate from the parent's live and saved reply", () => {
+  const child = "11111111-1111-4111-8111-111111111111";
+  const id = "22222222-2222-4222-8222-222222222222";
+  const label = `Subagent ${child} (run ${id})`;
+  const output = "A child's answer.\n\nMore details.\n[notes](notes.md)";
+  const event = (seq: number, text: string) => message({
+    id: "input-" + seq, seq, runId: "run-" + seq, role: "user", kind: "internal", untrusted: true,
+    parts: [{ type: "text", text }],
+  });
+  const messages = [
+    message({ id: "prompt", seq: 1, role: "user", kind: "user", runId: "start", parts: [] }),
+    event(2, `${label} failed. Provider unavailable`),
+    event(3, `${label} completed.\n${output}`),
+  ];
+  const reply = "Both subagents finished.";
+  const live = { runId: "run-3", deltas: [{ type: "text_delta" as const, text: reply }] };
+  const { turns, files } = map(messages, [run({ runId: "run-2", status: "cancelled" })], live);
+  expect(turns).toHaveLength(3);
+  expect(turns[0].blocks).toEqual([]);
+  expect(turns[1]).toMatchObject({
+    stopped: true, blocks: [], job: { status: "failed", output: "Provider unavailable" },
+  });
+  expect(turns[2]).toMatchObject({
+    live: true, job: { tool: "subagent", status: "completed", sessionId: child, id, output }, blocks: [{ p: reply }],
+  });
+  expect(files).toEqual([]);
+  messages.push(message({ id: "reply", seq: 4, runId: "run-3", role: "assistant", kind: "internal",
+    parts: [{ type: "text", text: reply }] }));
+  expect(map(messages, [], null).turns[2].blocks).toEqual([{ p: reply }]);
+  const quoted = { ...messages[2], role: "assistant" as const };
+  expect(map([messages[0], quoted], [], null).turns[0].blocks).toEqual([{ p: `${label} completed.\n${output}` }]);
+});
+
 test("each job interrupt starts independent work even when tool call IDs repeat", () => {
   const job = (seq: number, runId: string) => message({
     id: runId, seq, runId, role: "user", kind: "internal", untrusted: true,
