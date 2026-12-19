@@ -19,6 +19,7 @@ import type {
   CompleteLoginResult,
   InferenceStreamEvent,
   PluginContext,
+  PluginManifest,
   TurnStreamDelta,
 } from "@windline/sdk";
 import { dispatch } from "../src/agent";
@@ -85,12 +86,7 @@ async function writeSiblingPlugin(
   copyUi = false,
 ): Promise<void> {
   const repository = join(root, repositoryName);
-  const sourceManifest = JSON.parse(await readFile(join(repository, "windline.json"), "utf8")) as {
-    name: string;
-    entry: string;
-    icon?: string | { path: string };
-    [field: string]: unknown;
-  };
+  const sourceManifest = JSON.parse(await readFile(join(repository, "windline.json"), "utf8")) as PluginManifest;
   const pluginDirectory = join(home, "plugins", sourceManifest.name);
   await mkdir(pluginDirectory, { recursive: true });
 
