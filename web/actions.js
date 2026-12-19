@@ -92,7 +92,7 @@ async function submit() {
     else for (const f of files) WindlineAttach.remove(key, f.id);
     if (result.queued) toast("Message queued");
     if (draftKey() === key && state.project === projectId) {
-      state.toBottom = true;
+      state.toBottom = state.settings.autoScroll;
       state.focusInput = focus;
       state.find = null;
       if (created) go("#/s/" + sessionId);

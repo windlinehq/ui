@@ -5,6 +5,10 @@ var DEFAULT_SETTINGS = {
   timeFormat: "12-hour",
   sidebarLayout: "One-line",
   enterSends: true,
+  autoScroll: true,
+  chatFontSize: "14px",
+  codeFontSize: "12px",
+  conversationWidth: "Standard",
   hideWork: true,
   showTokenUsage: false,
   reduceMotion: false,
@@ -13,6 +17,18 @@ var DEFAULT_SETTINGS = {
 var SETTINGS_NAV = [];
 var NAV_MAP = new Map();
 
+const chatSizes = ["12px", "13px", "14px", "15px", "16px", "18px", "20px"];
+const codeSizes = ["10px", "11px", ...chatSizes];
+const conversationWidths = { Compact: "600px", Standard: "736px", Wide: "960px", Full: "100vw" };
+
+function applyReadingSettings(settings) {
+  const style = document.documentElement.style;
+  style.setProperty("--chat-size", chatSizes.includes(settings.chatFontSize) ? settings.chatFontSize : DEFAULT_SETTINGS.chatFontSize);
+  style.setProperty("--code-size", codeSizes.includes(settings.codeFontSize) ? settings.codeFontSize : DEFAULT_SETTINGS.codeFontSize);
+  style.setProperty("--column", Object.hasOwn(conversationWidths, settings.conversationWidth)
+    ? conversationWidths[settings.conversationWidth] : conversationWidths.Standard);
+}
+
 const settingsLocalPages = {
   chat: {
     name: "Chat",
@@ -20,6 +36,7 @@ const settingsLocalPages = {
       { title: "Conversation", rows: [
         { key: "hideWork", type: "toggle", label: "Collapse the agent's work", help: "Show each reply's steps as one line until you open it." },
         { key: "showTokenUsage", type: "toggle", label: "Show token usage", help: "Show token counts below the model name on each reply." },
+        { key: "autoScroll", type: "toggle", label: "Auto-scroll", help: "Follow new replies while you’re at the bottom of the chat." },
         { key: "timeFormat", type: "select", label: "Time format", options: ["12-hour", "24-hour"] },
         { key: "enterSends", type: "toggle", label: "Send with Enter", help: "Shift+Enter starts a new line." },
       ] },
@@ -33,6 +50,10 @@ const settingsLocalPages = {
     sections: [{ title: "Display", rows: [
       { key: "theme", type: "segmented", label: "Theme", options: ["System", "Light", "Dark"] },
       { key: "reduceMotion", type: "toggle", label: "Reduce motion", help: "Also follows your system setting." },
+    ] }, { title: "Reading", rows: [
+      { key: "chatFontSize", type: "select", label: "Chat font size", options: chatSizes },
+      { key: "codeFontSize", type: "select", label: "Code font size", options: codeSizes },
+      { key: "conversationWidth", type: "select", label: "Conversation width", options: Object.keys(conversationWidths) },
     ] }],
   },
 };

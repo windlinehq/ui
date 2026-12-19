@@ -116,6 +116,7 @@ const ctxSize = m => m?.contextWindow;
 // ---------- render ----------
 
 const app = $("#app");
+applyReadingSettings(state.settings);
 
 // A phone keyboard can cover part of the layout viewport without resizing it.
 if (window.visualViewport) {
@@ -751,7 +752,7 @@ function afterRender(r) {
       // A new session view opens at the latest turn; after that, new content keeps you at the bottom only if you were there.
       if (fresh) scroll.scrollTop = histories.get(r.id)?.scrollTop ?? scroll.scrollHeight;
       else if (state.toBottom) scroll.scrollTo({ top: scroll.scrollHeight, behavior: reduced() ? "auto" : "smooth" });
-      else if (state.atBottom && !state.keepScroll) scroll.scrollTop = scroll.scrollHeight;
+      else if (state.settings.autoScroll && state.atBottom && !state.keepScroll) scroll.scrollTop = scroll.scrollHeight;
     }
     if (r.view === "session") revealResult();
     jumpState(scroll);
@@ -1120,7 +1121,10 @@ function setNav(v) {
   state.restoreFocus = v === "rail" ? "[data-act=expand]" : "[data-act=collapse]";
   render();
 }
-function saveSettings() { store.set("settings", state.settings); }
+function saveSettings() {
+  applyReadingSettings(state.settings);
+  store.set("settings", state.settings);
+}
 
 // ---------- menus ----------
 
@@ -1570,7 +1574,8 @@ function scheduleStreamTurn(s, turnIndex) {
     const stick = sc ? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 48 : false;
     Motion.patchRegion(prose, blocks(turn), { animate: false, flip: false });
     if (state.viewer.open) WindlineViewer.markLinks(state.viewer.active, prose);
-    if (sc && stick) sc.scrollTop = sc.scrollHeight;
+    if (sc && stick && state.settings.autoScroll) sc.scrollTop = sc.scrollHeight;
+    if (sc) jumpState(sc);
     if (sc) queueFade(sc);
   });
 }

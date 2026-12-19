@@ -784,7 +784,7 @@ async function compact(id) {
     if (blocked) { closeDialog(); toast(blocked); return; }
     closeDialog();
     s.compacting = true;
-    state.toBottom = true;
+    state.toBottom = state.settings.autoScroll;
     if (typeof render === "function") render();
     let result;
     try {

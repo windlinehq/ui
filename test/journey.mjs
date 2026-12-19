@@ -987,7 +987,21 @@ try {
   assert.equal(await usageToggle.isChecked(), false);
   await page.locator('label[for="local-setting-showTokenUsage"]').click();
   assert.equal(await usageToggle.isChecked(), true);
+  const follow = page.locator("#local-setting-autoScroll");
+  assert.equal(await follow.isChecked(), true);
+  await page.locator('label[for="local-setting-autoScroll"]').click();
+  assert.equal(await follow.isChecked(), false);
   await shot("chat-settings");
+  await click('.set-nav a[href="#/settings/appearance"]');
+  await page.waitForSelector("#local-setting-chatFontSize");
+  assert.equal(await follow.count(), 0);
+  for (const [key, value] of [["chatFontSize", "16px"], ["codeFontSize", "14px"], ["conversationWidth", "Wide"]]) {
+    await page.locator("#local-setting-" + key).click();
+    await page.locator(".choice-menu").getByRole("option", { name: value, exact: true }).click();
+  }
+  await page.goBack();
+  await follow.waitFor({ state: "attached" });
+  assert.equal(await follow.isChecked(), false);
   await click('.set-nav a[href*="provider-"]');
   await page.waitForSelector('[data-settings-input="queueMode"]');
   await shot("settings");
@@ -1025,6 +1039,10 @@ try {
   assert.doesNotMatch(await usageLine.innerText(), /\btokens\b/i);
   assert.match(await usageLine.innerText(), /[0-9] in/);
   assert.match(await usageLine.innerText(), /[0-9] out/);
+  assert.equal(await page.locator(".prose").first().evaluate(el => getComputedStyle(el).fontSize), "16px");
+  assert.equal(await page.locator(".column").first().evaluate(el => getComputedStyle(el).maxWidth), "960px");
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--code-size")), "14px");
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("wl:settings")).autoScroll), false);
   await shot("reply-usage");
   await page.setViewportSize({ width: 320, height: 700 });
   await page.locator("#input").fill("Please check again");

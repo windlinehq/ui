@@ -139,6 +139,8 @@ Click a workspace link in a reply to preview the file. Links such as `src/auth.t
 - History pages contain 50 messages. With forward-only Agent versions the server scans in bounded pages to find the tail. Long histories can take longer there. Older child sessions without verified parent run IDs are grouped as linked children. Context counts depend on provider usage reports.
 - Open **Worked** to review commentary and tool calls in order. Consecutive calls and reasoning share a collapsed row. Expand it to inspect individual steps. **Settings → Chat → Collapse the agent’s work** controls whether completed turns start folded.
 - Turn on **Settings → Chat → Show token usage** to see provider-reported counts beneath each reply’s model name. This preference defaults to off and stays in this browser.
+- **Settings → Chat → Auto-scroll** follows replies at the bottom of the conversation. Turn it off to hold your position while a reply arrives. You can still jump to the latest message.
+- **Settings → Appearance → Reading** changes chat and code font sizes and the width of the conversation and composer. These preferences stay in this browser.
 - Some settings take effect immediately. When a provider stages changes, use the floating bar to save or discard them before reloading. Preserving unsaved changes across restart depends on the provider. A conflict, an expired session, or an uncertain action result requires reviewing the latest state. Mutations are never automatically replayed.
 
 ## Development and verification
