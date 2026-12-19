@@ -56,6 +56,58 @@ async function checkPrompt() {
   assert.ok(Math.abs(rightGap) < 1 && width <= available * 0.8 + 1);
   if (available > 600) assert.ok(width < available / 2);
 }
+async function checkReplyFiles() {
+  const demo = await browser.newPage({ storageState: await page.context().storageState() });
+  demo.setDefaultTimeout(5500);
+  demo.on("pageerror", error => errors.push(error.message));
+  const image = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300"><rect width="900" height="300" fill="#59808f"/></svg>');
+  const archive = Buffer.alloc(1500000, 17);
+  const files = [
+    { type: "file", blobId: "a".repeat(64), name: "banner.svg", mimeType: "image/svg+xml", sizeBytes: image.length },
+    { type: "file", blobId: "b".repeat(64), name: "project.zip", mimeType: "application/zip", sizeBytes: archive.length },
+  ];
+  const requests = [];
+  try {
+    await demo.route("**/api/history", async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const prompt = data.messages.find(m => m.kind === "user");
+      data.messages = [
+        { ...prompt, parts: [{ type: "text", text: "Send me the banner and the project files." }] },
+        { ...prompt, id: "out", seq: prompt.seq + 1, kind: "internal", role: "assistant",
+          parts: [{ type: "text", text: "Here are both files." }, ...files] },
+      ];
+      await route.fulfill({ response, json: data });
+    });
+    await demo.route("**/api/getMessageFile", async route => {
+      const body = route.request().postDataJSON();
+      requests.push(body);
+      const file = files.find(f => f.blobId === body.blobId);
+      const bytes = file === files[0] ? image : archive;
+      await route.fulfill({ json: { data: bytes.toString("base64"), mimeType: file.mimeType, name: file.name } });
+    });
+    await demo.goto(page.url());
+    await demo.locator(".reply-image img").waitFor();
+    assert.deepEqual(requests.map(r => r.blobId), [files[0].blobId]);
+    await demo.setViewportSize({ width: 390, height: 844 });
+    await demo.waitForTimeout(450);
+    assert.ok(await demo.locator(".reply-files").evaluate(el => el.scrollWidth <= el.clientWidth));
+    await demo.screenshot({ path: join(output, "reply-files.png") });
+    const pending = demo.waitForEvent("download");
+    await demo.getByRole("button", { name: "Download project.zip" }).click();
+    const download = await pending;
+    assert.equal(download.suggestedFilename(), "project.zip");
+    assert.ok(archive.equals(readFileSync(await download.path())));
+    assert.deepEqual(requests.map(r => r.messageId), ["out", "out"]);
+    await demo.locator(".reply-image").click();
+    await demo.locator(".peek-img").waitFor();
+    await demo.keyboard.press("ArrowRight");
+    assert.equal(await demo.locator("#peek-h").textContent(), "project.zip");
+  } finally {
+    await demo.close();
+  }
+}
+
 async function checkLinkPreview() {
   const demo = await browser.newPage({
     storageState: await page.context().storageState(), viewport: { width: 1200, height: 740 }, colorScheme: "dark",
@@ -843,6 +895,7 @@ try {
   await page.waitForSelector(".peek", { state: "detached" });
   await page.emulateMedia({ colorScheme: "light" });
   await shot("mobile-light");
+  await checkReplyFiles();
   await checkLinkPreview();
   const phone = await browser.newContext({
     storageState: await page.context().storageState(),

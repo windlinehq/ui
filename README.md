@@ -103,6 +103,12 @@ Restart the service and open `https://box.example.ts.net:7418`. Reload renewed c
 
 The UI validates the request host, port and scheme and requires same-origin API submissions. Forwarded headers cannot override these checks. Public hosting and TLS termination at a reverse proxy are unsupported.
 
+### Files in replies
+
+With Windline Files installed and `attach` available to the model, ask for a file to be attached to the conversation. The reply shows images inline and provides a download button for each file. Select a filename to preview it or browse the other attachments. Editing a prompt restores only the files you sent.
+
+Agent keeps a copy with the session. Downloads work without `ui.files.read` or `fileRoots` and survive changes to the workspace. A workspace link still opens the current file on disk.
+
 ### Project browser and file viewer
 
 ```toml

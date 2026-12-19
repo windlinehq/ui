@@ -476,6 +476,7 @@ function turnHtml(s, t, i, isLast = false) {
       ${trace(s, t)}
       ${kidLine(s, i)}
       ${t.blocks.length ? `<div class="prose" data-k="prose" data-fx="rise" ${streaming ? 'aria-busy="true"' : ""}>${blocks(t)}</div>` : ""}
+      ${WindlineAttach.replyHtml(t.replyFiles, s.id, i)}
       ${t.failed ? `<p class="notice" data-k="failed" data-fx="rise">${icon("circle-alert")}${esc(t.failed)}</p>` : ""}
       ${t.stopped ? `<p class="notice" data-k="stopped" data-fx="rise" style="color:var(--muted)">${icon("square")}Stopped</p>` : ""}
       ${(t.stopped || t.failed) && !s.archived && canChange(s) && isLast ? `<button class="btn retry" data-act="retry" data-turn="${i}">Try again</button>` : ""}
@@ -905,7 +906,16 @@ document.addEventListener("click", (e) => {
     case "attach": attachMenu(t); break;
     case "att-open": { if (t.getAttribute("aria-disabled") === "true") break; const key = draftKey(); const items = WindlineAttach.list(key).filter((x) => x.state === "ready"); const at = items.findIndex((x) => x.id === t.dataset.id); if (at >= 0) WindlineAttach.openPeek({ files: items, index: at, trigger: t, key }); break; }
     case "att-remove": removeAttachment(t.dataset.id, e.detail === 0 ? "x" : null); break;
-    case "att-peek": { const turn = state.turns[t.dataset.sid]?.[+t.dataset.turn]; if (turn?.files) WindlineAttach.openPeek({ files: WindlineAttach.displayOrder(turn.files), index: +t.dataset.i, trigger: t }); break; }
+    case "att-peek":
+    case "att-save": {
+      const turn = state.turns[t.dataset.sid]?.[+t.dataset.turn];
+      const files = t.hasAttribute("data-reply") ? turn?.replyFiles : turn?.files;
+      const index = +t.dataset.i;
+      if (!files?.[index]) break;
+      if (t.dataset.act === "att-save") void WindlineAttach.download(files[index], t);
+      else WindlineAttach.openPeek({ files: WindlineAttach.displayOrder(files), index, trigger: t });
+      break;
+    }
     case "files": {
       if (state.viewer.open && !state.viewer.active) closePreview();
       else showPreview(null);
@@ -1655,7 +1665,10 @@ WindlineAttach.init({
   toast,
   referenced() {
     const ids = new Set();
-    for (const id in state.turns) for (const t of state.turns[id] || []) for (const f of t.files || []) ids.add(f.blobId);
+    for (const id in state.turns) for (const t of state.turns[id] || []) {
+      for (const f of t.files || []) ids.add(f.blobId);
+      for (const f of t.replyFiles || []) ids.add(f.blobId);
+    }
     return ids;
   },
 });

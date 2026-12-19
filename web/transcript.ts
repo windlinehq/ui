@@ -39,6 +39,7 @@ export interface TranscriptTurn {
   blocks: TranscriptBlock[];
   steps: TranscriptStep[];
   files?: TranscriptAttachment[];
+  replyFiles?: TranscriptAttachment[];
   model?: [provider: string, id: string];
   took?: string;
   stopped?: boolean;
@@ -386,7 +387,9 @@ export function map(
     for (const part of legacy ? [parts[1], parts[0]] : parts) {
       if (live && message.runId === live.runId && message.role === "assistant" &&
           (part.type === "text" || part.type === "reasoning")) saved[part.type] += part.text;
-      if (part.type === "text") {
+      if (part.type === "file" && message.role === "assistant") {
+        (turn.replyFiles ??= []).push({ ...part, messageId: message.id, sessionId: message.sessionId });
+      } else if (part.type === "text") {
         if (message.role === "assistant") turn.pendingText ??= turn.blocks.length;
         else {
           turn.pendingText = undefined;
@@ -674,6 +677,7 @@ function commandText(input: unknown, name = ""): string {
 
 function toolLabel(name: string): string {
   const normalized = normalizeToolName(name).replace(/[^a-z0-9]+/g, "_");
+  if (normalized === "attach") return "Attach files";
   if (/(exec|command|shell|terminal|run)/.test(normalized)) return "Run command";
   if (/(patch|edit|write|create|delete|file_change)/.test(normalized)) return "Edit files";
   if (/(read|open|cat)/.test(normalized)) return "Read file";

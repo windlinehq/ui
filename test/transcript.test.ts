@@ -30,6 +30,21 @@ function run(overrides: Partial<RunRecord> & Pick<RunRecord, "runId" | "status">
   };
 }
 
+test("reply files stay separate from editable prompt files and live workspace links", () => {
+  const file = { type: "file" as const, blobId: "abc", mimeType: "text/plain", name: "notes.txt", sizeBytes: 3 };
+  const { turns, files } = map([
+    message({ id: "in", seq: 1, role: "user", kind: "user", parts: [file] }),
+    message({ id: "out", seq: 2, role: "assistant", kind: "internal", parts: [file] }),
+    message({ id: "more", seq: 3, role: "assistant", kind: "internal", parts: [{ ...file, name: "copy.txt" }] }),
+  ], [], null);
+  expect(turns[0].files).toEqual([{ ...file, messageId: "in", sessionId }]);
+  expect(turns[0].replyFiles).toEqual([
+    { ...file, messageId: "out", sessionId },
+    { ...file, name: "copy.txt", messageId: "more", sessionId },
+  ]);
+  expect(files).toEqual([]);
+});
+
 test("maps messages, tools, notices, compaction, usage, attachments and changed files", () => {
   const messages: Message[] = [
     message({

@@ -203,8 +203,8 @@ const WindlineAttach = (() => {
     notes.delete(from);
   }
   function normalizeBase64(data) {
-    if (typeof data !== "string" || data.length > Math.ceil(MAX_BYTES / 3) * 4 + 4
-      || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) return null;
+    if (typeof data !== "string" || data.length > Math.ceil(MAX_BYTES / 3) * 4 || data.length % 4 !== 0
+      || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return null;
     try {
       const raw = atob(data);
       if (raw.length > MAX_BYTES) return null;
@@ -246,7 +246,7 @@ const WindlineAttach = (() => {
         const entry = { file, url, kind, w: 0, h: 0, broken: false };
         blobs.set(f.blobId, entry);
         await decodeImage(file, entry);
-        for (const card of document.querySelectorAll(".p-card[data-att-blob]")) {
+        for (const card of document.querySelectorAll("[data-att-blob]")) {
           if (card.dataset.attBlob === f.blobId) updateHistoricalCard(card, historicalFromCard(card), entry);
         }
         return entry;
@@ -364,14 +364,53 @@ const WindlineAttach = (() => {
       const face = image
         ? (b && b.url && !b.broken ? `<img src="${b.url}" alt="" decoding="async" draggable="false">` : `<span class="p-gone">${icon("image")}</span>`)
         : `<span class="p-file"><span class="p-file-type">${esc(badge(f))}</span><span class="p-file-name">${esc(name)}</span></span>`;
-      const fileSid = f.sessionId || sid;
-      const fileMid = f.messageId || "";
-      const lazyImage = image && !b && canFetch({ ...f, sessionId: fileSid });
-      return `<button type="button" class="p-card${image ? "" : " is-file"}" style="--i:${i}" data-act="att-peek" data-sid="${esc(sid)}" data-turn="${turn}" data-i="${i}"${lazyImage ? ` data-att-hydrate="" data-att-blob="${esc(f.blobId)}" data-att-sid="${esc(fileSid)}" data-att-message="${esc(fileMid)}" data-att-name="${esc(name)}" data-att-mime="${esc(f.mimeType)}" data-att-size="${Number(f.sizeBytes) || 0}"` : ""} aria-label="${esc(label)}" title="${esc(name)}">${face}</button>`;
+      return `<button type="button" class="p-card${image ? "" : " is-file"}" style="--i:${i}" data-act="att-peek" data-sid="${esc(sid)}" data-turn="${turn}" data-i="${i}"${image ? hydrationAttrs(f, sid) : ""} aria-label="${esc(label)}" title="${esc(name)}">${face}</button>`;
     });
     const single = files.length === 1 && showsAsImage(files[0]) && !!blobs.get(files[0].blobId)?.url;
     return `<div class="p-files" data-k="files" role="group" aria-label="${files.length === 1 ? "1 attachment" : files.length + " attachments"}">`
       + `<div class="p-deck${single ? " single" : ""}" style="--n:${files.length}">${cards.join("")}</div></div>`;
+  }
+
+  function hydrationAttrs(f, sid) {
+    const fileSid = f.sessionId || sid;
+    if (blobs.has(f.blobId) || !canFetch({ ...f, sessionId: fileSid })) return "";
+    return ` data-att-hydrate="" data-att-blob="${esc(f.blobId)}" data-att-sid="${esc(fileSid)}" data-att-message="${esc(f.messageId)}" data-att-name="${esc(f.name || "file")}" data-att-mime="${esc(f.mimeType)}" data-att-size="${Number(f.sizeBytes) || 0}"`;
+  }
+
+  function replyHtml(files, sid, turn) {
+    if (!files?.length) return "";
+    const rows = files.map((f, i) => {
+      const name = esc(f.name || "file");
+      const attrs = `data-reply data-sid="${esc(sid)}" data-turn="${turn}" data-i="${i}"`;
+      const image = showsAsImage(f) ? `<button type="button" class="reply-image" data-act="att-peek" ${attrs} aria-label="Preview ${name}"${hydrationAttrs(f, sid)}>${thumb(f, "att-thumb")}</button>` : "";
+      return `<div class="reply-file" data-k="out:${esc(f.messageId)}:${i}">
+        ${image}
+        <div class="att">
+          <button type="button" class="att-open" data-act="att-peek" ${attrs} title="${name}" aria-label="Open ${name}">
+            ${image ? "" : thumb(f, "att-thumb")}
+            <span class="att-txt"><span class="att-name">${nameHtml(f.name)}</span><span class="att-meta">${image ? esc(meta(f)) : size(f.sizeBytes)}</span></span>
+          </button>
+          <button type="button" class="ibtn" data-act="att-save" ${attrs} aria-label="Download ${name}" title="Download">${icon("download")}</button>
+        </div>
+      </div>`;
+    });
+    return `<div class="reply-files" data-k="reply-files" role="group" aria-label="Reply attachments">${rows.join("")}</div>`;
+  }
+
+  async function download(f, button) {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const entry = await loadHistorical(f, true);
+      if (!entry) return hooks.toast("Couldn’t load this file. Try again.");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([entry.file], { type: "application/octet-stream" }));
+      link.download = safeDownloadName(f.name);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } finally {
+      button.disabled = false;
+    }
   }
 
   let imageObserver = null;
@@ -395,7 +434,7 @@ const WindlineAttach = (() => {
   }
   /** Called by the parent after each render. Fetches image bytes only as their message cards approach view. */
   function after() {
-    const cards = document.querySelectorAll(".p-card[data-att-hydrate]");
+    const cards = document.querySelectorAll("[data-att-hydrate]");
     if (!cards.length) return;
     if (!imageObserver && "IntersectionObserver" in window) {
       imageObserver = new IntersectionObserver((entries) => {
@@ -634,7 +673,7 @@ const WindlineAttach = (() => {
   return {
     MAX_BYTES, MAX_TOTAL, MAX_FILES,
     init, add, remove, take, move, restore, drop, clear, list, has, busy, note, gc, after,
-    toParts, composerHtml, messageHtml, displayOrder, picker, dropZone, droppedFiles, dragHasFiles,
+    toParts, composerHtml, messageHtml, replyHtml, download, displayOrder, picker, dropZone, droppedFiles, dragHasFiles,
     openPeek, closePeek, isPeeking: () => !!peek, kindOf, size,
     _blobs: blobs, // for tests: proves bytes live in memory only
   };
