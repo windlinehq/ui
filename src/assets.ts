@@ -1,5 +1,6 @@
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
+import { Script } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { themeCss, type Theme } from "./themes";
 
@@ -31,7 +32,7 @@ const styles = ["style", "settings", "transcript", "live", "model-picker"];
 const file = (name: string) => Bun.file(join(root, name));
 const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex").slice(0, 20);
 
-export async function assets(installedThemes: Theme[] = []) {
+export async function assets(installedThemes: Theme[] = [], hotReload = false) {
   const table = new Map<string, (req: Request) => Response>();
   function asset(path: string, type: string, data: Uint8Array, hashed = false) {
     const hash = digest(data);
@@ -71,8 +72,12 @@ export async function assets(installedThemes: Theme[] = []) {
     await gpuBuilt.outputs[0].text(),
     ...(await Promise.all(scripts.map((name) => file(name + ".js").text()))),
   ];
+  if (hotReload) js.push(await file("hot-reload.js").text());
+  const source = js.join("\n;\n");
+  // Bun.build only parses the TypeScript entry points. Check the classic scripts too.
+  if (hotReload) new Script(source, { filename: "ui.js" });
   const css = await Promise.all(styles.map((name) => file(name + ".css").text()));
-  const script = asset("/ui.js", "text/javascript; charset=utf-8", Buffer.from(js.join("\n;\n")), true);
+  const script = asset("/ui.js", "text/javascript; charset=utf-8", Buffer.from(source), true);
   const style = asset("/ui.css", "text/css; charset=utf-8", Buffer.from(css.join("\n")), true);
   const katex = dirname(Bun.resolveSync("katex", import.meta.dir));
   const mathFile = (path: string) => Bun.file(join(katex, path));
@@ -107,6 +112,12 @@ export async function assets(installedThemes: Theme[] = []) {
   for (const path of ["assets/ibm-plex-sans.woff2", "assets/public-sans.woff2", "assets/windline-mark.svg", "monaspace/Neon.woff2"])
     asset("/" + path, path.endsWith(".svg") ? "image/svg+xml" : "font/woff2", await file(path).bytes());
   const catalogJson = JSON.stringify(installedThemes).replace(/</g, "\\u003c");
+  let catalogAttr = "";
+  if (hotReload) {
+    const themes = asset("/themes.json", "application/json", Buffer.from(catalogJson), true);
+    catalogAttr = ` data-src="${themes}"`;
+    asset("/ui-version.json", "application/json", Buffer.from(JSON.stringify({ script, style, themes })));
+  }
   const palettesCss = themeCss(installedThemes).replace(/<\/style/gi, "<\\/style");
   asset(
     "/",
@@ -115,7 +126,7 @@ export async function assets(installedThemes: Theme[] = []) {
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Windline</title><link rel="icon" type="image/svg+xml" href="/assets/windline-mark.svg">
-<link rel="stylesheet" href="${style}"><style id="installed-theme-palettes">${palettesCss}</style><style id="custom-themes"></style><style id="theme-css"></style><script id="installed-themes" type="application/json">${catalogJson}</script><script defer src="${script}"></script></head>
+<link rel="stylesheet" href="${style}"><style id="installed-theme-palettes">${palettesCss}</style><style id="custom-themes"></style><style id="theme-css"></style><script id="installed-themes" type="application/json"${catalogAttr}>${catalogJson}</script><script defer src="${script}"></script></head>
 <body><div class="app is-booting" id="app"><aside class="side" aria-hidden="true"></aside><div class="stage"><main class="main"></main></div></div></body></html>`),
   );
   return table;

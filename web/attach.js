@@ -673,6 +673,7 @@ const WindlineAttach = (() => {
 
   return {
     MAX_BYTES, MAX_TOTAL, MAX_FILES,
+    hasDrafts: () => drafts.size > 0,
     init, add, remove, take, move, restore, drop, clear, list, has, busy, note, gc, after,
     toParts, composerHtml, messageHtml, replyHtml, download, displayOrder, picker, dropZone, droppedFiles, dragHasFiles,
     openPeek, closePeek, isPeeking: () => !!peek, kindOf, size,

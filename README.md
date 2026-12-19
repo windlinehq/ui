@@ -20,7 +20,17 @@ mkdir "$plugin" &&
   ln -s "$PWD/node_modules" "$plugin/node_modules"
 ```
 
-Keep the checkout and its dependencies in place. With Core at `df8d551` or later you can also run `windline plugin install --local . --symlink` instead of copying the plugin. The plugin builds its browser bundle at startup. For development, copy changed source, web and theme files into the installed directory and restart the runtime. Use the isolated tests below to run directly from source.
+Keep the checkout and its dependencies in place. With Core at `df8d551` or later you can also run `windline plugin install --local . --symlink` instead of copying the plugin. The plugin builds its browser bundle at startup. For development, use a symlink and [enable hot reload](#frontend-hot-reload) to pick up frontend edits directly from the checkout.
+
+### Frontend hot reload
+
+Hot reload is off by default and affects every open browser connected to that installation. On a development installation, run `windline config set windline-ui hotReload true` and restart the runtime once. The watcher uses the installed plugin directory, so a copied installation only sees edits to that copy.
+
+- Saves to bundled CSS under `web/` update open tabs in place. Changes to the active theme’s `theme.css` or `theme.json` also apply in place. During development, checkout themes take priority over installed themes with the same ID. Installed-only themes remain available and the watcher never overwrites saved themes.
+- JavaScript and TypeScript edits that change the browser bundle reload the page. The UI plugin and running turns stay alive. Sign-in and text drafts survive. Reload waits for pending sends, draft attachments and staged settings changes to clear. Other temporary page state can reset.
+- Failed rebuilds leave the last successful build in place. Check the runtime logs for details and save again after fixing the error. Server changes under `src/` still require a restart.
+
+Set `hotReload` to `false` and restart to disable the watcher.
 
 ### Local chat with Codex
 
@@ -161,6 +171,7 @@ bun test
 bun test/installation.ts
 bunx playwright install chromium
 bun run browser
+bun run browser --hot-reload
 ```
 
 Set `CHROMIUM` for an existing executable, `SCREENSHOTS` for a different output folder, and `REFERENCE_URL` for a running local prototype. The browser journey compares the main panel, header, composer, input, and toolbar geometry with that reference at desktop and mobile sizes. It writes PNGs to the ignored screenshots directory. The tests create temporary homes and accounts, exercise real Core, Agent and localauth, and remove the homes on shutdown. The browser journey uses deterministic test inference. The Codex integration suite runs the real Windline Codex plugin against its local test app-server. No paid model, provider credentials or existing user data are needed.

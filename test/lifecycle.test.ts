@@ -25,6 +25,7 @@ test("plugin starts without identity providers and unload releases the listener"
       const url = "http://127.0.0.1:" + port;
       const response = await fetch(url + "/api/auth/providers");
       expect(await response.json()).toMatchObject({ providers: [] });
+      expect((await fetch(url + "/ui-version.json")).status).toBe(404);
       const page = await (await fetch(url)).text();
       const path = page.match(/src="(\/ui\.[a-f0-9]+\.js)"/)?.[1];
       expect(path).toBeDefined();
@@ -33,6 +34,7 @@ test("plugin starts without identity providers and unload releases the listener"
       const source = await script.text();
       expect(() => new Function(source)).not.toThrow();
       expect(source).not.toContain("windline-demo");
+      expect(source).not.toContain("/ui-version.json");
       expect((await fetch(url + path, { headers: { "If-None-Match": script.headers.get("etag")! } })).status).toBe(
         304,
       );

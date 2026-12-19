@@ -6,6 +6,7 @@ import { gzip } from "node:zlib";
 import { promisify } from "node:util";
 import manifest from "../windline.json";
 import { assets } from "./assets";
+import { watchAssets } from "./hot-reload";
 import { Auth } from "./auth";
 import { Events } from "./events";
 import { listener, loadTls } from "./listener";
@@ -31,9 +32,18 @@ async function start(ctx: PluginContext) {
   const network = listener(ctx.config);
   const tls = await loadTls(ctx.config);
   const library = await ThemeLibrary.open(ctx.dataDir, (message) => warn(ctx, message));
-  const files = await assets(library.themes);
+  const files = ctx.config.hotReload === true
+    ? await watchAssets(library, (failed) => events.send({ type: "assets", failed }), (message) => warn(ctx, message))
+    : await assets(library.themes);
   const auth = new Auth(ctx);
   const events = new Events();
+
+  function dispose() {
+    if ("close" in files) files.close();
+    events.close();
+    auth.close();
+  }
+
   async function handle(req: Request, port: number, url: URL) {
     if (!network.accepts(url, req.headers.get("host"), port)) return error("Invalid host.", 403);
     if (!url.pathname.startsWith("/api/")) {
@@ -156,14 +166,12 @@ async function start(ctx: PluginContext) {
     return {
       events,
       async close() {
-        events.close();
-        auth.close();
+        dispose();
         await server.stop(true);
       },
     };
   } catch (cause) {
-    auth.close();
-    events.close();
+    dispose();
     throw cause;
   }
 }

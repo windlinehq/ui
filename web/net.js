@@ -54,7 +54,9 @@ function connect() {
               backoff = 500;
               document.getElementById("connection")?.remove();
               if (reconnect) synchronize();
-            } else handleEvent(event);
+              window.checkUiAssets?.();
+            } else if (event.type === "assets") window.checkUiAssets?.(event.failed);
+            else handleEvent(event);
           }
         }
       } catch {

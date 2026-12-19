@@ -2,7 +2,7 @@ import { cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } f
 import { dirname, join } from "node:path";
 import { exportTheme, type Theme, validateTheme } from "./themes";
 
-const bundled = join(import.meta.dir, "..", "themes");
+export const bundled = join(import.meta.dir, "..", "themes");
 const FALLBACK_MONO: Theme = {
   id: "mono",
   name: "Mono",
@@ -122,7 +122,7 @@ export class ThemeLibrary {
   themes: Theme[];
 
   private constructor(
-    private dir: string,
+    readonly dir: string,
     private warn: Warn,
     themes: Theme[],
   ) {

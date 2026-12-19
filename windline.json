@@ -37,6 +37,11 @@
         },
         "additionalProperties": false
       },
+      "hotReload": {
+        "type": "boolean",
+        "default": false,
+        "description": "Watch frontend and theme files and update open browsers during development."
+      },
       "port": { "type": "integer", "minimum": 0, "maximum": 65535 },
       "projectRoots": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
       "allowHardlinkedFiles": {

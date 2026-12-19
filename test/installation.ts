@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:net";
-import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -79,7 +79,11 @@ async function linkDependencies(pluginDirectory: string, repository: string): Pr
   await symlink(dependencies, join(pluginDirectory, "node_modules"), "dir");
 }
 
-async function writeSiblingPlugin(home: string, repositoryName: "context" | "agent" | "localauth" | "ui" | "codex"): Promise<void> {
+async function writeSiblingPlugin(
+  home: string,
+  repositoryName: "context" | "agent" | "localauth" | "ui" | "codex",
+  copyUi = false,
+): Promise<void> {
   const repository = join(root, repositoryName);
   const sourceManifest = JSON.parse(await readFile(join(repository, "windline.json"), "utf8")) as {
     name: string;
@@ -87,10 +91,15 @@ async function writeSiblingPlugin(home: string, repositoryName: "context" | "age
     icon?: string | { path: string };
     [field: string]: unknown;
   };
-  const sourceEntry = resolve(repository, sourceManifest.entry);
   const pluginDirectory = join(home, "plugins", sourceManifest.name);
   await mkdir(pluginDirectory, { recursive: true });
 
+  // File watching tests edit a private copy, never the working tree.
+  if (copyUi) {
+    for (const entry of ["src", "web", "themes"])
+      await cp(join(repository, entry), join(pluginDirectory, entry), { recursive: true });
+  }
+  const sourceEntry = resolve(copyUi ? pluginDirectory : repository, sourceManifest.entry);
   if (sourceManifest.icon) {
     const icon = typeof sourceManifest.icon === "string" ? sourceManifest.icon : sourceManifest.icon.path;
     await Bun.write(join(pluginDirectory, icon), Bun.file(join(repository, icon)));
@@ -141,6 +150,7 @@ function runLocalCli(home: string, args: string[], input = ""): void {
 }
 
 type TestListener = {
+  hotReload?: boolean;
   host?: "127.0.0.1" | "127.0.0.2";
   hostnames?: string[];
   tls?: { certFile: string; keyFile: string };
@@ -152,6 +162,7 @@ function writeConfig(home: string, workspace: string, port: number, network: Tes
   const config = [
     "[windline-ui]",
     `port = ${port}`,
+    ...(network.hotReload ? ["hotReload = true"] : []),
     ...(network.host ? [`host = ${JSON.stringify(network.host)}`] : []),
     ...(network.hostnames ? [`hostnames = ${JSON.stringify(network.hostnames)}`] : []),
     ...(network.tls ? [`tls = { certFile = ${JSON.stringify(network.tls.certFile)}, keyFile = ${JSON.stringify(network.tls.keyFile)} }`] : []),
@@ -216,7 +227,7 @@ export async function installation(network: TestListener = {}, codex?: CodexFixt
       writeSiblingPlugin(home, "localauth"),
       writeSiblingPlugin(home, "agent"),
       ...(withContext ? [writeSiblingPlugin(home, "context")] : []),
-      writeSiblingPlugin(home, "ui"),
+      writeSiblingPlugin(home, "ui", network.hotReload),
       codex ? writeSiblingPlugin(home, "codex") : writeInferencePlugin(home),
     ]);
     await writeConfig(home, workspace, port, network, codex);
