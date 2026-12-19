@@ -465,10 +465,10 @@ function turnHtml(s, t, i, isLast = false) {
   const streaming = t.live;
   const done = !t.live && !t.queued;
   const usage = done && state.settings.showTokenUsage && t.usage ? t.usage : null;
-  const interrupted = !!(t.stopped && state.turns[s.id]?.[i + 1]?.job);
+  const interrupted = !!(t.stopped && state.turns[s.id]?.[i + 1]?.interruption);
   const compact = interrupted && !t.blocks.length && !t.replyFiles?.length && !t.failed;
-  return `<article class="turn${t.job ? " job-turn" : ""}${compact ? " interrupted" : ""}" data-turn="${i}" data-k="t:${esc(t.messageId)}" data-fx="rise"${turnSig(s, t, i, isLast, usage ? esc(JSON.stringify(usage)) : "", interrupted)}>
-    ${t.job ? jobRow(t.job) : `
+  return `<article class="turn${t.interruption ? " job-turn" : ""}${compact ? " interrupted" : ""}" data-turn="${i}" data-k="t:${esc(t.messageId)}" data-fx="rise"${turnSig(s, t, i, isLast, usage ? esc(JSON.stringify(usage)) : "", interrupted)}>
+    ${t.interruption ? interruptionRow(t) : `
     ${WindlineAttach.messageHtml(t.files, s.id, i)}${t.prompt ? `<div class="prompt prose">${cachedMarkdown(t, t.prompt) || esc(t.prompt)}</div>` : ""}
     <div class="prompt-meta"><time>${clock(t.at)}</time>
       ${t.prompt ? `<button class="ibtn sm" data-act="copy" data-prompt data-turn="${i}" aria-label="Copy message" title="Copy">${icon("copy")}</button>` : ""}
@@ -481,12 +481,12 @@ function turnHtml(s, t, i, isLast = false) {
       ${t.blocks.length ? `<div class="prose" data-k="prose" data-fx="rise" ${streaming ? 'aria-busy="true"' : ""}>${blocks(t)}</div>` : ""}
       ${WindlineAttach.replyHtml(t.replyFiles, s.id, i)}
       ${t.failed ? `<p class="notice" data-k="failed" data-fx="rise">${icon("circle-alert")}${esc(t.failed)}</p>` : ""}
-      ${t.stopped && !t.job && !interrupted ? `<p class="notice" data-k="stopped" data-fx="rise" style="color:var(--muted)">${icon("square")}Stopped</p>` : ""}
-      ${!t.job && (t.stopped || t.failed) && !s.archived && canChange(s) && isLast ? `<button class="btn retry" data-act="retry" data-turn="${i}">Try again</button>` : ""}
+      ${t.stopped && !t.interruption && !interrupted ? `<p class="notice" data-k="stopped" data-fx="rise" style="color:var(--muted)">${icon("square")}Stopped</p>` : ""}
+      ${!t.interruption && (t.stopped || t.failed) && !s.archived && canChange(s) && isLast ? `<button class="btn retry" data-act="retry" data-turn="${i}">Try again</button>` : ""}
       ${done ? `<div class="reply-meta" data-k="meta" data-fx="rise">
         <span class="model-name">${markFor(ref, "sm")}<span class="nm">${esc(lbl.name)}</span>${lbl.via ? `<span class="sep">·</span><span class="via">${esc(lbl.via)}</span>` : ""}</span>
         <time>${clock(t.endAt || t.at)}</time>
-        ${t.job && t.stopped && !interrupted ? '<span class="job-stopped" data-k="stopped">Stopped</span>' : ""}
+        ${t.interruption && t.stopped && !interrupted ? '<span class="job-stopped" data-k="stopped">Stopped</span>' : ""}
         ${t.blocks.some(b => b.p) ? `<button class="ibtn sm" data-act="copy" data-turn="${i}" aria-label="Copy reply" title="Copy">${icon("copy")}</button>` : ""}
         ${!s.archived && !isLast && canChange(s) ? `<button class="ibtn sm" data-act="rewind" data-turn="${i}" aria-label="Rewind to here" title="Rewind to here">${icon("history")}</button>` : ""}
         <button class="ibtn sm" data-act="fork" ${canChange(s) ? "" : "disabled"} data-turn="${i}" data-id="${s.id}" aria-label="Fork from here" title="Fork from here">${icon("git-fork")}</button>
@@ -508,25 +508,23 @@ function blocks(t) {
 }
 function replyText(t) { return t.blocks.map(b=>b.p).filter(Boolean).join("\n\n"); }
 
-function jobRow(job) {
-  const child = job.status === "completed" || job.status === "failed";
-  const failed = job.exit !== undefined && job.exit !== 0;
-  const outcome = { exited: failed ? "failed" : "finished", timed_out: "timed out", lost: "lost", killed: "killed" }[job.status];
-  const label = child ? `Subagent ${job.status}` : `${titleCase(job.tool)} job ${outcome}`;
-  const tone = job.status === "completed" || job.exit === 0 ? "success" : job.status === "exited" && !failed ? "neutral" : "error";
+function interruptionRow({ interruption, messageId, at }) {
+  const { title, content, level, source } = interruption;
+  const tone = level === "success" || level === "error" ? level : "neutral";
   const glyph = tone === "success" ? "circle-check" : tone === "neutral" ? "terminal" : "circle-alert";
   const idRow = (name, id) => `<div class="job-info">${name} ID <code>${esc(id)}</code>
     <button class="ibtn sm" data-act="copy" data-text="${esc(id)}" aria-label="Copy ${name.toLowerCase()} ID" title="Copy ${name.toLowerCase()} ID">${icon("copy")}</button>
   </div>`;
   // The keyed, immutable disclosure keeps its native open state during streaming.
-  return `<details class="job-event" data-k="job:${esc(job.messageId)}" data-sig="${esc(job.messageId)}:${state.settings.timeFormat}" data-tone="${tone}">
+  return `<details class="job-event" data-k="job:${esc(messageId)}" data-sig="${esc(messageId)}:${state.settings.timeFormat}" data-tone="${tone}">
     <summary>
-      ${icon(glyph, "outcome")}<span class="job-label">${esc(label)}</span>
-      ${job.exit !== undefined ? `<span class="job-exit">exit ${esc(job.exit)}</span>` : ""}
-      ${icon("chevron-right", "chev")}<span class="job-rule"></span><time>${clock(job.at)}</time>
+      ${icon(glyph, "outcome")}<span class="job-label">${esc(title)}</span>
+      ${source?.exitCode !== undefined ? `<span class="job-exit">exit ${esc(source.exitCode)}</span>` : ""}
+      ${icon("chevron-right", "chev")}<span class="job-rule"></span><time>${clock(at)}</time>
     </summary>
-    ${child ? `<div class="job-output">${esc(job.output)}</div>
-      ${idRow("Session", job.sessionId)}${idRow("Run", job.id)}` : idRow("Job", job.id)}
+    <div class="job-output">${esc(content)}</div>
+    ${source?.kind === "subagent" ? idRow("Session", source.sessionId) + idRow("Run", source.runId)
+      : source?.kind === "job" ? idRow("Job", source.jobId) : ""}
   </details>`;
 }
 

@@ -8,6 +8,8 @@ The model picker, settings and sign-in chooser use plugin icons from Core. Decla
 
 Use Bun, Git, and an initialized Windline home. Keep sibling checkouts named `core`, `agent`, and `ui`. Bun installs `@windline/sdk` from npm. Use compatible Core and Agent checkouts for the running service and integration tests.
 
+Development type checks use the sibling Core checkout for the new `agent@1` types through the type-only `@windline/sdk-dev` alias. Runtime imports still use the installed `@windline/sdk` package.
+
 From the UI checkout, with the service stopped, install a fresh copy into the same home as Agent, your inference harness, and your identity provider.
 
 ```sh

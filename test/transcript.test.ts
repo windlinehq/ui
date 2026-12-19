@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createContext, runInContext } from "node:vm";
 import { assets } from "../src/assets";
-import type { Message, RunRecord, TurnStreamDelta } from "@windline/sdk";
+import type { Message, RunRecord, TurnStreamDelta } from "@windline/sdk-dev";
 import { map, markdown, workRows } from "../web/transcript";
 
 const sessionId = "session-1";
@@ -206,6 +206,22 @@ test("other internal inputs share work time without counting the idle gap", () =
   expect(map([prompt, resume], runs, null).turns[0].took).toBe("16s");
 });
 
+test("structured interruptions take precedence over model text and ordinary prompts stay visible", () => {
+  const interruption = { title: "Review ready", content: "Two files changed.\nMore details." };
+  const prompt = message({ id: "prompt", seq: 1, role: "user", kind: "user", parts: [] });
+  const event = message({
+    id: "event", seq: 2, role: "user", kind: "internal", untrusted: true, runId: "resume", interruption,
+    parts: [{ type: "text", text: "Background shell job unrelated finished (exit code 1)." }],
+  });
+  const { turns } = map([prompt, event], [], { runId: "resume", deltas: [{ type: "text_delta", text: "Parent reply" }] });
+  expect(turns).toHaveLength(2);
+  expect(turns[1].interruption).toEqual(interruption);
+  expect(turns[1].blocks).toEqual([{ p: "Parent reply" }]);
+  const ordinary = map([{ ...event, kind: "user" }], [], null).turns[0];
+  expect(ordinary.interruption).toBeUndefined();
+  expect(ordinary.prompt).toContain("Background shell job");
+});
+
 test("keeps background job events between the original reply and the resumed stream", () => {
   const messages = [
     message({ id: "prompt", seq: 1, role: "user", kind: "user", runId: "start", parts: [] }),
@@ -220,7 +236,7 @@ test("keeps background job events between the original reply and the resumed str
   expect(turns[0].blocks).toEqual([{ p: "Checking the result." }]);
   expect(turns[1]).toMatchObject({
     messageId: "event", runId: "resume", live: true, prompt: "",
-    job: { messageId: "event", at: Date.parse(messages[2].createdAt), tool: "shell", id: "my_Job-1", status: "exited", exit: 0 },
+    interruption: { title: "Shell job finished", level: "success", source: { kind: "job", jobId: "my_Job-1", exitCode: 0 } },
     blocks: [{ p: "Checking" }],
   });
   messages.push(message({ id: "after", seq: 4, role: "assistant", kind: "internal", runId: "resume",
@@ -248,10 +264,11 @@ test("subagent results stay in interrupt rows, separate from the parent's live a
   expect(turns).toHaveLength(3);
   expect(turns[0].blocks).toEqual([]);
   expect(turns[1]).toMatchObject({
-    stopped: true, blocks: [], job: { status: "failed", output: "Provider unavailable" },
+    stopped: true, blocks: [], interruption: { title: "Subagent failed", content: "Provider unavailable", level: "error" },
   });
   expect(turns[2]).toMatchObject({
-    live: true, job: { tool: "subagent", status: "completed", sessionId: child, id, output }, blocks: [{ p: reply }],
+    live: true, blocks: [{ p: reply }],
+    interruption: { title: "Subagent completed", content: output, source: { kind: "subagent", sessionId: child, runId: id } },
   });
   expect(files).toEqual([]);
   messages.push(message({ id: "reply", seq: 4, runId: "run-3", role: "assistant", kind: "internal",
@@ -282,7 +299,7 @@ test("each job interrupt starts independent work even when tool call IDs repeat"
   const live = { runId: "third", deltas: [{ type: "tool_call_start" as const, callId: "same", toolName: "shell",
     input: {}, mediation: "windline" as const, toolProvider: "shell" }] };
   const { turns } = map(messages, runs, live);
-  expect(turns.map(t => [t.runId, t.job?.id, t.took, t.live, t.steps.length, t.steps[0].running])).toEqual([
+  expect(turns.map(t => [t.runId, t.interruption?.source?.kind === "job" ? t.interruption.source.jobId : undefined, t.took, t.live, t.steps.length, t.steps[0].running])).toEqual([
     ["first", undefined, "3s", false, 1, false],
     ["second", "second", "2s", false, 1, false],
     ["third", "third", undefined, true, 1, true],
@@ -297,11 +314,11 @@ test("recognizes only complete internal job notifications and preserves unknown 
     parts: [{ type: "text", text }] });
   const last = (overrides: Partial<Message>) => map([prompt, { ...event, ...overrides }], [], null).turns.at(-1)!;
   const blocks = (overrides: Partial<Message>) => last(overrides).blocks;
-  expect(last({}).job).toMatchObject({ tool: "build", status: "exited", exit: 7 });
+  expect(last({}).interruption).toMatchObject({ title: "Build job failed", level: "error", source: { exitCode: 7 } });
   for (const status of ["timed_out", "killed", "lost", "exited"] as const) {
-    const job = last({ parts: [{ type: "text", text: text.replace("exit code 7", status) }] }).job;
-    expect(job?.status).toBe(status);
-    expect(job?.exit).toBeUndefined();
+    const notice = last({ parts: [{ type: "text", text: text.replace("exit code 7", status) }] }).interruption;
+    expect(notice?.title).toBe("Build job " + (status === "exited" ? "finished" : status.replace("_", " ")));
+    expect(notice?.source).toEqual({ kind: "job", jobId: "abc" });
   }
   expect(blocks({ role: "assistant" })).toEqual([{ p: text }]);
   expect(blocks({ untrusted: false })).toEqual([{ p: text }]);

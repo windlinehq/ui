@@ -1,16 +1,6 @@
 import { markdown } from "./markdown/md-render";
 import { fileRef, safePath } from "./markdown/file-ref";
-import type { Message, MessagePart, ModelRef, RunRecord, ToolResult, TurnStreamDelta } from "@windline/sdk";
-
-type JobCompletion = {
-  messageId: string;
-  at: number;
-  tool: string;
-  id: string;
-} & (
-  | { status: "exited" | "timed_out" | "lost" | "killed"; exit?: number }
-  | { status: "completed" | "failed"; sessionId: string; output: string; exit?: never }
-);
+import type { AgentInterruption, Message, MessagePart, ModelRef, RunRecord, ToolResult, TurnStreamDelta } from "@windline/sdk-dev";
 
 export type TranscriptBlock = { p: string };
 
@@ -37,7 +27,7 @@ export interface TranscriptTurn {
   at: number;
   endAt?: number;
   prompt: string;
-  job?: JobCompletion;
+  interruption?: AgentInterruption;
   blocks: TranscriptBlock[];
   steps: TranscriptStep[];
   files?: TranscriptAttachment[];
@@ -221,11 +211,11 @@ export function map(
   };
 
   for (const message of orderedMessages) {
-    // Agent interrupts inference and starts a new run with the job notice as its input.
-    const job = jobCompletion(message);
-    if (job) {
+    const interruption = message.role === "user" && message.kind === "internal" && message.untrusted
+      ? message.interruption ?? legacyInterruption(message) : undefined;
+    if (interruption) {
       current = ensureTurn(message);
-      current.job = job;
+      current.interruption = interruption;
       continue;
     }
     if (message.role === "user" && message.kind === "user") {
@@ -486,26 +476,31 @@ function applyLiveDeltas(
 const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const childNotice = new RegExp(`^Subagent (${uuid}) \\(run (${uuid})\\) (completed\\.\\n|failed\\. )([\\s\\S]+)$`);
 
-// Agent stores job interrupts as a single internal text part. Match only its
-// complete envelope so quoted notifications and ordinary messages stay prose.
-function jobCompletion(message: Message): JobCompletion | undefined {
-  if (message.role !== "user" || message.kind !== "internal" || !message.untrusted || message.parts.length !== 1) return;
+// Older agents only persisted the model-facing text of background completions.
+function legacyInterruption(message: Message): AgentInterruption | undefined {
+  if (message.parts.length !== 1) return;
   const part = message.parts[0];
   if (part.type !== "text") return;
   const child = childNotice.exec(part.text);
   if (child) {
     const [, sessionId, id, outcome, output] = child;
+    const failed = outcome.startsWith("failed");
     return {
-      messageId: message.id, at: time(message.createdAt), tool: "subagent", sessionId, id,
-      status: outcome.startsWith("completed") ? "completed" : "failed", output,
+      title: failed ? "Subagent failed" : "Subagent completed", content: output,
+      level: failed ? "error" : "success", source: { kind: "subagent", sessionId, runId: id },
     };
   }
   const match = /^Background (\S+) job ([A-Za-z0-9_-]{1,128}) finished \((exited|timed_out|lost|killed|exit code (-?\d+))\)\.$/.exec(part.text);
   if (!match) return;
   const [, tool, id, status, code] = match;
-  const job = { messageId: message.id, at: time(message.createdAt), tool, id };
-  if (status === "timed_out" || status === "lost" || status === "killed") return { ...job, status };
-  return { ...job, status: "exited", ...(code !== undefined ? { exit: Number(code) } : {}) };
+  const exitCode = code === undefined ? undefined : Number(code);
+  const outcome = status === "exited" || code !== undefined
+    ? (exitCode ? "failed" : "finished") : status.replace("_", " ");
+  return {
+    title: `${tool[0].toUpperCase() + tool.slice(1)} job ${outcome}`, content: part.text,
+    level: outcome !== "finished" ? "error" : exitCode === 0 ? "success" : "info",
+    source: { kind: "job", jobId: id, exitCode },
+  };
 }
 
 function appendNotice(turn: MutableTurn, level: "info" | "warn" | "error", text: string): void {
