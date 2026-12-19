@@ -230,6 +230,11 @@ test("Core, localauth, UI and Agent exchange delegated messages, files and confi
     expect((await call<History>("history", { sessionId })).messages).toHaveLength(1);
     const provider = "windline-agent";
     const current = await call<ConfigDescription>("config", { method: "describe", plugin: provider });
+    const invalid = await post("config", {
+      method: "patch", plugin: provider, revision: current.revision, patch: { queueMode: "invalid" },
+    });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.text()).toContain("queueMode");
     const changed = await call<ConfigDescription>("config", {
       method: "patch", plugin: provider, revision: current.revision, patch: { queueMode: "interrupt" },
     });

@@ -1,5 +1,5 @@
 import { warn } from "./log";
-import type { PluginDefinition, PluginContext, EventEnd } from "@windline/sdk";
+import { isConfigValidationError, type PluginDefinition, type PluginContext, type EventEnd } from "@windline/sdk";
 import { ZodError } from "zod";
 import { homedir } from "node:os";
 import { gzip } from "node:zlib";
@@ -132,7 +132,7 @@ async function start(ctx: PluginContext) {
         try {
           res = await handle(req, server.port!, url);
         } catch (cause) {
-          if (cause instanceof ClientError) res = error(cause.message, 400);
+          if (cause instanceof ClientError || (url.pathname === "/api/config" && isConfigValidationError(cause))) res = error(cause.message, 400);
           else if (cause instanceof ZodError || cause instanceof SyntaxError || cause instanceof TypeError)
             res = error("Check the submitted values.", 400);
           else if (cause instanceof DirectoryError) res = error(cause.message, 400);

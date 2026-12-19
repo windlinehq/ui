@@ -579,8 +579,9 @@ function settingsSave(record) {
   const patch = settingsCloneValue(record.draft), revision = record.description.revision;
   settingsRender();
   return settingsApi("patch", record.provider, { revision, patch }).then((description) => settingsAccept(record, description, true)).catch((error) => {
-    record.error = `${error instanceof Error ? error.message : "Changes could not be saved."} Reload to review the latest configuration.`;
     record.stale = settingsNeedsReload(error);
+    record.error = error instanceof Error ? error.message : "Changes could not be saved.";
+    if (record.stale) record.error += " Reload to review the latest configuration.";
   }).finally(() => { record.busy = false; settingsRender(); });
 }
 function settingsDiscard(record) {
