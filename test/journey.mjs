@@ -1044,6 +1044,26 @@ try {
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--code-size")), "14px");
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("wl:settings")).autoScroll), false);
   await shot("reply-usage");
+  // Exercise the incremental text path with enough new lines to overflow the viewport.
+  const held = await page.evaluate(async () => {
+    const scroll = document.querySelector("#scroll");
+    const current = session(state.route.id);
+    const turns = state.turns[current.id];
+    const turn = turns.at(-1);
+    const update = async () => {
+      scheduleStreamTurn(current, turns.length - 1);
+      await new Promise(requestAnimationFrame);
+    };
+    scroll.scrollTop = scroll.scrollHeight;
+    const before = scroll.scrollTop;
+    turn.blocks.push({ p: "More text.\n\n".repeat(60) });
+    await update();
+    const stayed = scroll.scrollTop === before && scroll.scrollHeight - scroll.clientHeight > before + 200;
+    turn.blocks.pop();
+    await update();
+    return stayed;
+  });
+  assert.equal(held, true);
   await page.setViewportSize({ width: 320, height: 700 });
   await page.locator("#input").fill("Please check again");
   await click(".send");
