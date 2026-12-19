@@ -27,7 +27,9 @@ function revision(value: unknown): number {
 export async function config(ctx: PluginContext, token: string, body: unknown): Promise<unknown> {
   if (!isRecord(body)) throw new TypeError("Config request must be an object.");
   if (typeof body.method !== "string") throw new TypeError("A config method is required.");
-  if (body.method === "list") return ctx.config.list(token);
+  if (body.method === "list") {
+    return body.includeTitles === true ? ctx.config.list(token, { includeTitles: true }) : ctx.config.list(token);
+  }
   if (!["describe", "patch", "action"].includes(body.method)) throw new TypeError("Unsupported config method.");
 
   const plugin = pluginName(body.plugin);

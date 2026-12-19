@@ -8,6 +8,7 @@ function editor(revision: number) {
   const requests: string[] = [];
   const sandbox = createContext({
     state: {},
+    pluginBrands: new Map(),
     clearTimeout,
     api: async (_endpoint: string, { method }: { method: string }) => {
       requests.push(method);

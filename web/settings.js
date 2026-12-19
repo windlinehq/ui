@@ -79,6 +79,14 @@ function settingsEscape(value) {
 function settingsHumanize(value) {
   return String(value).replace(/^windline[-_.]?/i, "").replace(/[-_.]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) || String(value);
 }
+function settingsPageName(record) {
+  const { provider, description } = record;
+  const name = pluginBrands.get(provider)?.displayName;
+  if (name) return name;
+  // Core falls back to the plugin ID when the schema has no title.
+  const title = (record.title || description?.title)?.trim();
+  return title && title !== provider ? title : settingsHumanize(provider);
+}
 function settingsPageId(plugin) {
   const slug = String(plugin).toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "plugin";
   let hash = 2166136261;
@@ -98,7 +106,7 @@ function rebuildSettingsNav() {
   ];
   const byGroup = new Map(groups.map((group) => [group.group, group]));
   for (const record of settingsRecords.values()) byGroup.get(settingsGroupFor(record.provider)).items.push({
-    id: record.pageId, name: record.description?.title || settingsHumanize(record.provider), provider: record.provider,
+    id: record.pageId, name: settingsPageName(record), provider: record.provider,
   });
   SETTINGS_NAV = groups.filter((group) => group.items.length);
   NAV_MAP = new Map();
@@ -489,10 +497,19 @@ function settingsChangedRecord(record) {
   return settingsDescribeDraft(record, ++record.describeSequence, settingsCloneValue(record.draft));
 }
 async function settingsReloadProviders() {
-  const names = new Set((await settingsApi("list")).filter((name) => typeof name === "string" && name.length));
+  const entries = await settingsApi("list", undefined, { includeTitles: true });
+  const titles = new Map();
+  for (const entry of entries) {
+    const plugin = typeof entry === "string" ? entry : entry?.plugin;
+    if (typeof plugin === "string" && plugin) titles.set(plugin, entry.title);
+  }
   settingsInitError = "";
-  for (const plugin of [...settingsRecords.keys()]) if (!names.has(plugin)) settingsRecords.delete(plugin);
-  for (const plugin of [...names].sort()) if (!settingsRecords.has(plugin)) settingsRecords.set(plugin, settingsRecord(plugin));
+  for (const plugin of settingsRecords.keys()) if (!titles.has(plugin)) settingsRecords.delete(plugin);
+  for (const plugin of [...titles.keys()].sort()) {
+    const record = settingsRecords.get(plugin) || settingsRecord(plugin);
+    record.title = titles.get(plugin);
+    settingsRecords.set(plugin, record);
+  }
   rebuildSettingsNav();
 }
 function settingsSync(route) {

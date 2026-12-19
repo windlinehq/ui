@@ -19,7 +19,8 @@ describe("token-bound config route", () => {
   test("lists accessible plugin config using the signed-in token", async () => {
     const { context, calls } = contextFor();
     expect(await config(context, "user-token", { method: "list" })).toEqual(["windline-agent", "windline-codex"]);
-    expect(calls).toEqual([["list", "user-token"]]);
+    await config(context, "user-token", { method: "list", includeTitles: true });
+    expect(calls).toEqual([["list", "user-token"], ["list", "user-token", { includeTitles: true }]]);
   });
 
   test("forwards describe drafts and patches with null reset values", async () => {
@@ -144,6 +145,42 @@ test("schema settings render safely and retain provider controls", async () => {
   expect(runInContext("({}).leak", sandbox)).toBeUndefined();
   runInContext('settingsDeletePath({}, ["constructor", "prototype", "toString"])', sandbox);
   expect(runInContext("typeof Object.prototype.toString", sandbox)).toBe("function");
+});
+
+test("Settings keeps display names when Core returns a plugin ID as the page title", async () => {
+  const plugins = ["windline-claudecode", "windline-opencode", "windline-files", "windline-search-exa"];
+  const sandbox = createContext({
+    pluginBrands: new Map([
+      ["windline-claudecode", { displayName: "Claude Code" }],
+      ["windline-opencode", { displayName: "OpenCode" }],
+    ]),
+    api: async (_operation: string, request: Record<string, unknown>) => {
+      expect(request).toEqual({ method: "list", includeTitles: true });
+      return plugins.map(plugin => ({ plugin, title: plugin === "windline-search-exa" ? "Exa Search" : plugin }));
+    },
+    icon: () => "",
+    state: { nav: "open" },
+    phone: () => false,
+    bar: (html: string) => html,
+  });
+  const run = (code: string) => runInContext(code, sandbox);
+  run(readFileSync(new URL("../web/settings.js", import.meta.url), "utf8"));
+  await run("settingsReloadProviders()");
+  const labels = () => run("[...NAV_MAP.values()].map(item => item.name)");
+  const expected = ["Chat", "Appearance", "Files", "Claude Code", "OpenCode", "Exa Search"];
+  expect(labels()).toEqual(expected);
+  run(`
+    for (const record of settingsRecords.values()) {
+      const plugin = record.provider;
+      const title = plugin === "windline-search-exa" ? "Exa Search" : plugin;
+      settingsAccept(record, { plugin, title, revision: 1, writable: true, schema: {} });
+    }
+  `);
+  expect(labels()).toEqual(expected);
+  expect(run("navGroups(null)")).toContain("<span>Claude Code</span>");
+  const html = run('mainSettings({ page: settingsPageId("windline-claudecode") })');
+  expect(html).toContain("</span>Claude Code</h1>");
+  expect(html).toContain("<h2>Claude Code</h2>");
 });
 
 test("local settings sections retain their headings and labeled controls", () => {

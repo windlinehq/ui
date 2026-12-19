@@ -1170,9 +1170,12 @@ try {
     await touch.locator(".page.set-nav").waitFor();
     await touch.waitForTimeout(400);
     await touch.screenshot({ path: join(output, "mobile-settings.png") });
-    await touch.locator('.page.set-nav a[href*="provider-"]').tap();
+    const agentSettings = touch.locator('.page.set-nav a[href*="provider-"]');
+    assert.equal((await agentSettings.innerText()).trim(), "Windline Agent");
+    await agentSettings.tap();
     const heading = touch.getByRole("heading", { name: "Requests", exact: true });
     await heading.waitFor();
+    assert.equal(await touch.locator(".bar h1").innerText(), "Windline Agent");
     assert.ok(await heading.evaluate(el => parseFloat(getComputedStyle(el).fontSize)) >= 16);
     await touch.locator('[data-settings-input="queueMode"]').tap();
     await touch.locator(".choice-menu").waitFor();
