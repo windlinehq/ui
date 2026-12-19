@@ -278,6 +278,37 @@ async function checkToolGroups() {
     assert.ok(await demo.locator(".trace").evaluate(el => el.scrollWidth <= el.clientWidth));
     await demo.waitForTimeout(400);
     await demo.screenshot({ path: join(output, "tool-groups-mobile.png") });
+    const color = locator => locator.evaluate(el => getComputedStyle(el).color);
+    const answer = demo.locator(".reply > .prose p");
+    const update = demo.getByText("I’ll run the tests and typecheck.");
+    assert.equal(await color(update), await color(answer));
+
+    await demo.setViewportSize({ width: 1280, height: 800 });
+    await demo.emulateMedia({ colorScheme: "dark" });
+    await demo.locator('a[href="#/settings"]:visible').first().click();
+    await demo.locator('label[for="local-setting-hideWork"]').click();
+    assert.equal(await demo.locator("#local-setting-hideWork").isChecked(), false);
+    await demo.goBack();
+    await update.waitFor();
+    assert.equal(await trace.count(), 0);
+    assert.equal(await groups.count(), 2);
+    assert.equal(await color(update), await color(answer));
+    assert.notEqual(await color(demo.locator('[data-kind="think"] .lbl')), await color(answer));
+    await groups.last().click();
+    await demo.locator(".activity-body pre").waitFor({ state: "detached" });
+    await demo.screenshot({ path: join(output, "tool-groups-inline.png") });
+
+    running = true;
+    await demo.reload();
+    await demo.locator(".activity[data-live]").waitFor();
+    assert.equal(await trace.count(), 0);
+    await groups.first().click();
+    await demo.locator('[data-kind="think"]').waitFor();
+    running = false;
+    await demo.evaluate(id => loadSession(id), sessionId);
+    await update.waitFor();
+    assert.equal(await trace.count(), 0);
+    assert.equal(await groups.count(), 2);
   } finally {
     await demo.close();
   }

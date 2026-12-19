@@ -36,7 +36,7 @@ const settingsLocalPages = {
     name: "Chat",
     sections: [
       { title: "Conversation", rows: [
-        { key: "hideWork", type: "toggle", label: "Collapse the agent's work", help: "Show each reply's steps as one line until you open it." },
+        { key: "hideWork", type: "toggle", label: "Collapse the agent's work", help: "Group progress updates, thinking, and tool calls under Working. Turn off to show them inline." },
         { key: "showTokenUsage", type: "toggle", label: "Show token usage", help: "Show token counts below the model name on each reply." },
         { key: "autoScroll", type: "toggle", label: "Auto-scroll", help: "Follow new replies while you’re at the bottom of the chat." },
         { key: "timeFormat", type: "select", label: "Time format", options: ["12-hour", "24-hour"] },

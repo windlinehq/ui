@@ -424,7 +424,10 @@ code, kbd, .mono { font-family: var(--mono); font-size: .9em; }
   list-style: none; margin: 4px 0 0 6px; padding: 0 4px 0 22px;
   background: linear-gradient(var(--line-strong), var(--line-strong)) 3px 0 / 1px 100% no-repeat;
 }
-.work-text { padding: 5px 0; color: var(--muted); font-size: 13px; }
+.inline-work { list-style: none; margin: 0 0 14px; padding: 0; }
+.inline-work > .step { padding-left: 16px; }
+.inline-work > .step::before { left: 0; }
+.work-text { padding: 5px 0; }
 .activity-sum {
   display: inline-flex; align-items: center; gap: 6px; min-height: 22px; padding: 0;
   background: none; border: 0; color: inherit; font: inherit;

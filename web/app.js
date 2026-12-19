@@ -445,9 +445,9 @@ function replyUsage(usage) {
 function turnSig(s, t, i, isLast, usage) {
   if (t.live || t.queued) return "";
   const key = s.id + ":" + encodeURIComponent(t.messageId);
-  const traceOpen = state.openTraces.get(key) ?? !state.settings.hideWork;
+  const workMode = !state.settings.hideWork ? "inline" : state.openTraces.get(key) ? "open" : "closed";
   let openSteps = "";
-  if (traceOpen && t.steps) {
+  if (workMode !== "closed" && t.steps) {
     for (let j = 0; j < t.steps.length; j++) {
       if (state.openSteps.has(key + ":" + j)) openSteps += j + ",";
       const group = state.openGroups.get(key + ":group:" + j);
@@ -456,7 +456,7 @@ function turnSig(s, t, i, isLast, usage) {
   }
   const ref = t.model || s.model;
   const retryable = (t.stopped || t.failed) && !s.archived && canChange(s) && isLast ? 1 : 0;
-  return ` data-sig="${s.id}|${i}|${t.at}|${isLast}|${t.blocks.length}|${t.steps?.length || 0}|${traceOpen}|${openSteps}|${s.archived ? 1 : 0}|${retryable}|${canChange(s)}|${esc(ref[0])}/${esc(ref[1])}|${state.settings.timeFormat}|${usage}|${esc(kidSig(s, i))}|${esc(t.lastMessageId)}|${t.live}|${!!t.failed}|${!!t.stopped}|${t.files ? t.files.map((f) => WindlineAttach._blobs.has(f.blobId) ? 1 : 0).join("") : ""}"`;
+  return ` data-sig="${s.id}|${i}|${t.at}|${isLast}|${t.blocks.length}|${t.steps?.length || 0}|${workMode}|${openSteps}|${s.archived ? 1 : 0}|${retryable}|${canChange(s)}|${esc(ref[0])}/${esc(ref[1])}|${state.settings.timeFormat}|${usage}|${esc(kidSig(s, i))}|${esc(t.lastMessageId)}|${t.live}|${!!t.failed}|${!!t.stopped}|${t.files ? t.files.map((f) => WindlineAttach._blobs.has(f.blobId) ? 1 : 0).join("") : ""}"`;
 }
 
 function turnHtml(s, t, i, isLast = false) {
@@ -525,9 +525,10 @@ function jobRow(job) {
 function trace(s, t) {
   if (!t.steps?.length) return "";
   const key = s.id + ":" + encodeURIComponent(t.messageId);
+  if (!state.settings.hideWork) return `<ol class="inline-work" data-k="inline-work">${workHtml(t, key)}</ol>`;
   const live = t.live;
   const traceKey = live ? key + ":live" : key;
-  const open = state.openTraces.get(traceKey) ?? (!!live || !state.settings.hideWork);
+  const open = state.openTraces.get(traceKey) ?? !!live;
   const tools = t.steps.filter(st => st.tool).length;
   const count = tools ? plural(tools, "tool call", "tool calls")
     : plural(t.steps.filter(st => st.kind !== "commentary").length, "step", "steps");
