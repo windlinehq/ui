@@ -111,6 +111,7 @@ port = 7418
 projectRoots = ["/srv/windline/workspaces"]
 fileRoots = ["/srv/windline/workspaces"]
 restrictFilesToWorkspace = true
+allowHardlinkedFiles = false
 
 [windline-agent]
 allowedWorkspaceRoots = ["/srv/windline/workspaces"]
@@ -120,7 +121,9 @@ Each `fileRoots` directory includes all its subdirectories. Empty or missing roo
 
 Set `restrictFilesToWorkspace = false` to allow a file anywhere under any configured root, even if the project is elsewhere. Use an absolute path for a file outside the project. Relative paths still start at the project workspace. This setting applies to all users with `ui.files.read` and access to a session. Choose narrow roots that exclude secrets. Restart the service after changing the configuration.
 
-On Linux with procfs, the viewer accepts single-link regular files up to 1 MiB (UTF-8 text or PNG, JPEG, GIF, WebP and SVG images). The server checks the resolved path and the opened descriptor. Disk access is independent of the model’s tool permissions. The viewer shows transcript diffs even when disk reads are disabled. Disk contents reflect the current checkout, which can differ from the historical diff.
+The viewer blocks files with multiple hard links by default. Set `allowHardlinkedFiles = true` to preview them, including dependencies linked to Bun’s cache. The requested path must still be within the allowed folders, but other names for the same file can be outside those folders. Only enable this if you trust everyone who can create hard links in the allowed folders.
+
+On Linux with procfs, the viewer accepts regular files up to 1 MiB (UTF-8 text or PNG, JPEG, GIF, WebP and SVG images). The server checks the resolved path and the opened descriptor. Disk access is independent of the model’s tool permissions. The viewer shows transcript diffs even when disk reads are disabled. Disk contents reflect the current checkout, which can differ from the historical diff.
 
 Click a workspace link in a reply to preview the file. Links such as `src/auth.ts:37` jump to the specified line. Web links open a preview card with the host and full URL. Choose **Open in browser** to visit the site. Remote images are treated as web links.
 

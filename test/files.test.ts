@@ -26,6 +26,11 @@ test.skipIf(process.platform !== "linux")(
       await expect(readPreview([home], work, "large.gif")).rejects.toThrow("1 MiB");
       await expect(readPreview([home], work, ".")).rejects.toThrow("regular files");
       await expect(readPreview([home], work, "alias")).rejects.toThrow("multiple hard links");
+      const allowLinks = { allowHardlinkedFiles: true };
+      expect(await readPreview([home], work, "alias", allowLinks)).toEqual({ text: "hidden" });
+      await expect(readPreview([home], work, "../private", allowLinks)).rejects.toThrow("Outside workspace");
+      await link(join(work, "large.gif"), join(work, "large-copy.gif"));
+      await expect(readPreview([home], work, "large-copy.gif", allowLinks)).rejects.toThrow("1 MiB");
       for (const path of ["out/outside.png", "../private", join(home, "private"), "out/private"])
         await expect(readPreview([home], work, path)).rejects.toThrow();
       await expect(readPreview([], work, "hello")).rejects.toThrow();
@@ -50,18 +55,24 @@ test.skipIf(process.platform !== "linux")("loose workspace scope still enforces 
     await writeFile(shared, "shared");
     await writeFile(join(other, "private"), "private");
     await symlink(other, join(library, "escape"));
-    await link(join(other, "private"), join(library, "LICENSE"));
-    await expect(readPreview([root], work, join(library, "LICENSE"), false)).rejects.toThrow("multiple hard links");
+    const license = join(library, "LICENSE");
+    await link(join(other, "private"), license);
+    const rootsOnly = { restrictFilesToWorkspace: false };
+    const allowLinks = { ...rootsOnly, allowHardlinkedFiles: true };
+    await expect(readPreview([root], work, license, rootsOnly)).rejects.toThrow("multiple hard links");
+    expect(await readPreview([root], work, license, allowLinks)).toEqual({ text: "private" });
 
     expect(await readPreview([root], library, "format.ts")).toEqual({ text: "shared" });
     await expect(readPreview([root], work, shared)).rejects.toThrow("Outside workspace");
-    expect(await readPreview([root], work, shared, false)).toEqual({ text: "shared" });
-    expect(await readPreview([root], other, shared, false)).toEqual({ text: "shared" });
-    expect(await readPreview([work, library], work, shared, false)).toEqual({ text: "shared" });
-    for (const path of [join(other, "private"), "../../projects-other/private", join(library, "escape/private")])
-      await expect(readPreview([root], work, path, false)).rejects.toThrow("Outside permitted roots");
-    await expect(readPreview([], work, shared, false)).rejects.toThrow();
-    await expect(readPreview(["."], work, shared, false)).rejects.toThrow();
+    expect(await readPreview([root], work, shared, rootsOnly)).toEqual({ text: "shared" });
+    expect(await readPreview([root], other, shared, rootsOnly)).toEqual({ text: "shared" });
+    expect(await readPreview([work, library], work, shared, rootsOnly)).toEqual({ text: "shared" });
+    for (const options of [rootsOnly, allowLinks]) {
+      for (const path of [join(other, "private"), "../../projects-other/private", join(library, "escape/private")])
+        await expect(readPreview([root], work, path, options)).rejects.toThrow("Outside permitted roots");
+      await expect(readPreview([], work, shared, options)).rejects.toThrow();
+      await expect(readPreview(["."], work, shared, options)).rejects.toThrow();
+    }
   } finally {
     await rm(home, { recursive: true, force: true });
   }

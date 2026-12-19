@@ -31,9 +31,10 @@ export async function readPreview(
   roots: readonly string[],
   workspace: string,
   path: string,
-  restrictFilesToWorkspace = true,
+  options: { restrictFilesToWorkspace?: boolean; allowHardlinkedFiles?: boolean } = {},
 ) {
   if (process.platform !== "linux" || !roots.length || !isAbsolute(workspace)) throw new Error("Viewer disabled");
+  const restrictFilesToWorkspace = options.restrictFilesToWorkspace !== false;
   const permitted = (target: string) => roots.some((root) => isAbsolute(root) && inside(resolve(root), target));
   const base = restrictFilesToWorkspace ? await realpath(workspace) : workspace;
   if (restrictFilesToWorkspace && !permitted(base)) throw new Error("Outside permitted roots");
@@ -47,7 +48,8 @@ export async function readPreview(
     const stat = await handle.stat();
     if ((await realpath("/proc/self/fd/" + handle.fd)) !== file) throw new Error("File unavailable");
     if (!stat.isFile()) throw new PreviewFileError("The viewer can only open regular files.");
-    if (stat.nlink !== 1)
+    if (stat.nlink === 0) throw new Error("File unavailable");
+    if (stat.nlink > 1 && options.allowHardlinkedFiles !== true)
       throw new PreviewFileError("This file has multiple hard links. Open a standalone copy to preview it.");
     if (stat.size > 1_048_576) throw new PreviewFileError("This file exceeds the 1 MiB preview limit.");
     const buf = Buffer.alloc(stat.size);
