@@ -395,14 +395,20 @@ async function checkJobInterrupt() {
         { ...internal, id: "before", seq: prompt.seq + 2, createdAt: at(15), parts: part(before) },
         { ...internal, id: "interrupt", seq: prompt.seq + 3, role: "user", untrusted: true, runId: "resume",
           createdAt: at(30), parts: part(`Background shell job ${id} finished (exit code 0).`) },
-        { ...internal, id: "after", seq: prompt.seq + 4, runId: "resume", createdAt: at(31), parts: part(after) },
+        { ...internal, id: "check", seq: prompt.seq + 4, runId: "resume", createdAt: at(30),
+          parts: [{ type: "tool_call", name: "shell", callId: "check", input: { command: "echo done" } }] },
+        { ...internal, id: "after", seq: prompt.seq + 5, runId: "resume", createdAt: at(31), parts: part(after) },
       ];
       await route.fulfill({ response, json: data });
     });
     await demo.goto(page.url());
     const row = demo.locator(".job-event");
     await row.getByText("Shell job finished").waitFor();
-    await demo.getByText("Worked for 16s").waitFor();
+    await demo.getByText("Worked for 15s").waitFor();
+    await demo.getByText("Worked for 1s", { exact: true }).waitFor();
+    assert.equal(await demo.locator(".trace-sum").count(), 2);
+    assert.equal(await demo.locator(".job-event + .reply .trace-sum").count(), 1);
+    assert.equal(await demo.getByRole("button", { name: "Edit and resend" }).count(), 1);
     assert.equal(await row.locator(".job-exit").textContent(), "exit 0");
     assert.ok(await row.locator("code").isHidden());
     await demo.waitForTimeout(400);
@@ -416,8 +422,11 @@ async function checkJobInterrupt() {
     assert.ok(await row.locator("code").isVisible());
     assert.ok(await row.evaluate(el => el.scrollWidth <= el.clientWidth));
     await demo.screenshot({ path: join(output, "job-interrupt-mobile.png") });
-    await demo.getByRole("button", { name: "Copy reply" }).click();
-    assert.equal(await demo.evaluate(() => window.copiedText), before + "\n\n" + after);
+    const copies = demo.getByRole("button", { name: "Copy reply" });
+    await copies.first().click();
+    assert.equal(await demo.evaluate(() => window.copiedText), before);
+    await copies.last().click();
+    assert.equal(await demo.evaluate(() => window.copiedText), after);
   } finally {
     await demo.close();
   }

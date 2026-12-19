@@ -195,7 +195,7 @@ test("maps messages, tools, notices, compaction, usage, attachments and changed 
   expect(messages.map((item) => item.id)).toEqual(originalOrder);
 });
 
-test("work time includes both runs around an interrupt and excludes the idle gap", () => {
+test("other internal inputs share work time without counting the idle gap", () => {
   const prompt = message({ id: "prompt", seq: 1, role: "user", kind: "user", runId: "start", parts: [] });
   const resume = message({ id: "event", seq: 2, role: "user", kind: "internal", runId: "resume", parts: [] });
   const runs = [
@@ -216,15 +216,45 @@ test("keeps background job events between the original reply and the resumed str
   ];
   const live = { runId: "resume", deltas: [{ type: "text_delta" as const, text: "Checking" }] };
   const turns = map(messages, [run({ runId: "resume", status: "running" })], live).turns;
-  expect(turns).toHaveLength(1);
-  expect(turns[0].blocks).toEqual([
-    { p: "Checking the result." },
-    { job: { messageId: "event", at: Date.parse(messages[2].createdAt), tool: "shell", id: "my_Job-1", status: "exited", exit: 0 } },
-    { p: "Checking" },
-  ]);
+  expect(turns).toHaveLength(2);
+  expect(turns[0].blocks).toEqual([{ p: "Checking the result." }]);
+  expect(turns[1]).toMatchObject({
+    messageId: "event", runId: "resume", live: true, prompt: "",
+    job: { messageId: "event", at: Date.parse(messages[2].createdAt), tool: "shell", id: "my_Job-1", status: "exited", exit: 0 },
+    blocks: [{ p: "Checking" }],
+  });
   messages.push(message({ id: "after", seq: 4, role: "assistant", kind: "internal", runId: "resume",
     parts: [{ type: "text", text: "Checking" }] }));
-  expect(map(messages, [], live).turns[0].blocks).toEqual(turns[0].blocks);
+  expect(map(messages, [], live).turns[1].blocks).toEqual(turns[1].blocks);
+});
+
+test("each job interrupt starts independent work even when tool call IDs repeat", () => {
+  const job = (seq: number, runId: string) => message({
+    id: runId, seq, runId, role: "user", kind: "internal", untrusted: true,
+    parts: [{ type: "text", text: `Background shell job ${runId} finished (exit code 0).` }],
+  });
+  const call = (seq: number, runId: string) => message({
+    id: "call-" + runId, seq, runId, role: "assistant", kind: "internal",
+    parts: [{ type: "tool_call", name: "shell", callId: "same", input: { command: runId } }],
+  });
+  const messages = [
+    message({ id: "prompt", seq: 1, role: "user", kind: "user", runId: "first", parts: [] }),
+    call(2, "first"), job(3, "second"), call(4, "second"), job(5, "third"),
+  ];
+  const runs = [
+    run({ runId: "first", status: "cancelled", startedAt, endedAt: messages[2].createdAt }),
+    run({ runId: "second", status: "cancelled", startedAt: messages[2].createdAt, endedAt: messages[4].createdAt }),
+    run({ runId: "third", status: "running", startedAt: messages[4].createdAt }),
+  ];
+  const live = { runId: "third", deltas: [{ type: "tool_call_start" as const, callId: "same", toolName: "shell",
+    input: {}, mediation: "windline" as const, toolProvider: "shell" }] };
+  const { turns } = map(messages, runs, live);
+  expect(turns.map(t => [t.runId, t.job?.id, t.took, t.live, t.steps.length, t.steps[0].running])).toEqual([
+    ["first", undefined, "3s", false, 1, false],
+    ["second", "second", "2s", false, 1, false],
+    ["third", "third", undefined, true, 1, true],
+  ]);
+  expect(map(messages.slice(2), runs, null).turns.map(t => t.messageId)).toEqual(["second", "third"]);
 });
 
 test("recognizes only complete internal job notifications and preserves unknown text", () => {
@@ -232,10 +262,11 @@ test("recognizes only complete internal job notifications and preserves unknown 
   const text = "Background build job abc finished (exit code 7).";
   const event = message({ id: "event", seq: 2, role: "user", kind: "internal", untrusted: true,
     parts: [{ type: "text", text }] });
-  const blocks = (overrides: Partial<Message>) => map([prompt, { ...event, ...overrides }], [], null).turns[0].blocks;
-  expect(blocks({})[0].job).toMatchObject({ tool: "build", status: "exited", exit: 7 });
+  const last = (overrides: Partial<Message>) => map([prompt, { ...event, ...overrides }], [], null).turns.at(-1)!;
+  const blocks = (overrides: Partial<Message>) => last(overrides).blocks;
+  expect(last({}).job).toMatchObject({ tool: "build", status: "exited", exit: 7 });
   for (const status of ["timed_out", "killed", "lost", "exited"] as const) {
-    const job = blocks({ parts: [{ type: "text", text: text.replace("exit code 7", status) }] })[0].job;
+    const job = last({ parts: [{ type: "text", text: text.replace("exit code 7", status) }] }).job;
     expect(job?.status).toBe(status);
     expect(job?.exit).toBeUndefined();
   }

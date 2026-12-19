@@ -466,11 +466,12 @@ function turnHtml(s, t, i, isLast = false) {
   const done = !t.live && !t.queued;
   const usage = done && state.settings.showTokenUsage && t.usage ? t.usage : null;
   return `<article class="turn" data-turn="${i}" data-k="t:${esc(t.messageId)}" data-fx="rise"${turnSig(s, t, i, isLast, usage ? esc(JSON.stringify(usage)) : "")}>
+    ${t.job ? jobRow(t.job) : `
     ${WindlineAttach.messageHtml(t.files, s.id, i)}${t.prompt ? `<div class="prompt">${esc(t.prompt)}</div>` : ""}
     <div class="prompt-meta"><time>${clock(t.at)}</time>
       ${t.prompt ? `<button class="ibtn sm" data-act="copy" data-prompt data-turn="${i}" aria-label="Copy message" title="Copy">${icon("copy")}</button>` : ""}
       ${s.archived ? "" : `<button class="ibtn sm" data-act="edit-prompt" data-turn="${i}" aria-label="Edit and resend" title="Edit and resend">${icon("pencil")}</button>`}
-    </div>
+    </div>`}
     <div class="reply">
       ${t.queued ? '<span class="status">Queued</span>' : t.live && !t.steps.length && !t.blocks.length ? '<span class="status running" role="status">'+windMark(true)+'<span class="shim">Working</span></span>' : ""}
       ${trace(s, t)}
@@ -479,7 +480,7 @@ function turnHtml(s, t, i, isLast = false) {
       ${WindlineAttach.replyHtml(t.replyFiles, s.id, i)}
       ${t.failed ? `<p class="notice" data-k="failed" data-fx="rise">${icon("circle-alert")}${esc(t.failed)}</p>` : ""}
       ${t.stopped ? `<p class="notice" data-k="stopped" data-fx="rise" style="color:var(--muted)">${icon("square")}Stopped</p>` : ""}
-      ${(t.stopped || t.failed) && !s.archived && canChange(s) && isLast ? `<button class="btn retry" data-act="retry" data-turn="${i}">Try again</button>` : ""}
+      ${!t.job && (t.stopped || t.failed) && !s.archived && canChange(s) && isLast ? `<button class="btn retry" data-act="retry" data-turn="${i}">Try again</button>` : ""}
       ${done ? `<div class="reply-meta" data-k="meta" data-fx="rise">
         <span class="model-name">${markFor(ref, "sm")}<span class="nm">${esc(lbl.name)}</span>${lbl.via ? `<span class="sep">·</span><span class="via">${esc(lbl.via)}</span>` : ""}</span>
         <time>${clock(t.endAt || t.at)}</time>
@@ -494,7 +495,6 @@ function turnHtml(s, t, i, isLast = false) {
 const parsedBlocks = new WeakMap();
 function blocks(t) {
   return t.blocks.map(b=>{
-    if (b.job) return jobRow(b.job);
     const cached = parsedBlocks.get(b);
     if (cached?.source===b.p) return cached.html;
     const html = Transcript.markdown(b.p);

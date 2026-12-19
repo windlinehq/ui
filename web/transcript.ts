@@ -11,7 +11,7 @@ interface JobCompletion {
   exit?: number;
 }
 
-export type TranscriptBlock = { p: string; job?: never } | { job: JobCompletion; p?: never };
+export type TranscriptBlock = { p: string };
 
 export interface TranscriptStep {
   kind: string;
@@ -36,6 +36,7 @@ export interface TranscriptTurn {
   at: number;
   endAt?: number;
   prompt: string;
+  job?: JobCompletion;
   blocks: TranscriptBlock[];
   steps: TranscriptStep[];
   files?: TranscriptAttachment[];
@@ -336,6 +337,13 @@ export function map(
   };
 
   for (const message of orderedMessages) {
+    // Agent interrupts inference and starts a new run with the job notice as its input.
+    const job = jobCompletion(message);
+    if (job) {
+      current = ensureTurn(message);
+      current.job = job;
+      continue;
+    }
     if (message.role === "user" && message.kind === "user") {
       const turn = ensureTurn(message);
       current = turn;
@@ -366,14 +374,6 @@ export function map(
     turn.lastMessageId = message.id;
     turn.endAt = Math.max(turn.endAt ?? 0, time(message.createdAt));
     if (message.runId) turnByRunId.set(message.runId, turn);
-
-    const job = jobCompletion(message);
-    if (job) {
-      turn.blocks.push({ job });
-      turn.pendingText = undefined;
-      turn.breakBefore = true;
-      continue;
-    }
 
     if (message.kind === "compaction" && !message.parts.some((part) => part.type === "compaction")) {
       turn.steps.push({ kind: "compaction", label: "Context compacted" });
@@ -436,7 +436,7 @@ export function map(
     const turn = (run.messageId ? turnByMessageId.get(run.messageId) : undefined) ?? turnByRunId.get(run.runId);
     if (!turn) continue;
     attachRun(turn, run);
-    // A completion can resume the same visible turn after an idle gap.
+    // Other internal inputs can still share a visible turn.
     const start = run.startedAt && time(run.startedAt);
     const end = run.endedAt && time(run.endedAt);
     if (start && end && end >= start) workedMs.set(turn, (workedMs.get(turn) ?? 0) + (end - start));
