@@ -378,12 +378,14 @@ code, kbd, .mono { font-family: var(--mono); font-size: .9em; }
 .turn { contain: layout style; content-visibility: auto; contain-intrinsic-size: auto 180px; }
 .turn:last-child { content-visibility: visible; }
 .turn + .turn { margin-top: 36px; }
-.prompt, .prose, .composer textarea { font-size: var(--chat-size); }
+.prose, .composer textarea { font-size: var(--chat-size); }
+.prose { overflow-wrap: break-word; }
 .prompt {
   width: fit-content; max-width: 80%; margin-left: auto;
   position: relative; padding: 10px 14px; border-radius: var(--r-surface); background: var(--selected);
-  white-space: pre-wrap; overflow-wrap: anywhere;
+  overflow-wrap: anywhere;
 }
+.prompt:has(.code-block) { min-width: min(14em, 80%); }
 .prompt-meta, .reply-meta {
   display: flex; align-items: center; gap: 2px; min-height: 26px; margin-top: 2px; color: var(--faint); font-size: 12px;
 }
@@ -459,7 +461,6 @@ code, kbd, .mono { font-family: var(--mono); font-size: .9em; }
 
 .spin { animation: spin 1.6s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.prose { overflow-wrap: break-word; }
 .prose p { margin: 0 0 12px; }
 .prose ul { margin: 0 0 12px; padding-left: 20px; }
 .prose li { margin: 4px 0; }

@@ -56,6 +56,58 @@ async function checkPrompt() {
   assert.ok(Math.abs(rightGap) < 1 && width <= available * 0.8 + 1);
   if (available > 600) assert.ok(width < available / 2);
 }
+async function checkPromptMarkdown() {
+  const demo = await browser.newPage({
+    storageState: await page.context().storageState(), viewport: { width: 390, height: 844 },
+  });
+  demo.setDefaultTimeout(5500);
+  demo.on("pageerror", error => errors.push(error.message));
+  const snippet = "const energy = mass * speedOfLight ** 2;";
+  const source = [
+    "Check **this formula** in [[src/index.ts]]", "Does $E = mc^2$ look right?", "",
+    "```js", snippet, "```", "", "> [!NOTE]", "> Keep the `units` consistent.",
+    "", "<details>", "<summary>More</summary>", "Use ==SI units==.", "</details>",
+  ].join("\n");
+  try {
+    await demo.addInitScript(() => Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async text => { window.copiedText = text; } },
+    }));
+    await demo.route("**/api/history", async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const prompt = data.messages.find(m => m.kind === "user");
+      prompt.parts = [{ type: "text", text: source }];
+      await route.fulfill({ response, json: data });
+    });
+    await demo.goto(page.url());
+    const bubble = demo.locator(".prompt").first();
+    // The reply opens scrolled to the bottom. Offscreen math and code are lazy.
+    await bubble.scrollIntoViewIfNeeded();
+    await bubble.locator(".katex").waitFor();
+    await bubble.locator(".token.keyword").waitFor();
+    assert.equal(await bubble.locator("strong").textContent(), "this formula");
+    assert.equal(await bubble.locator(".file-chip").getAttribute("data-open-file"), "src/index.ts");
+    assert.equal(await bubble.locator(".md-note code").textContent(), "units");
+    await bubble.locator("summary").click();
+    await bubble.locator("mark").waitFor();
+    assert.ok(await bubble.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await demo.evaluate(() => document.fonts.ready);
+    await demo.screenshot({ path: join(output, "prompt-markdown.png") });
+    await bubble.getByRole("button", { name: "Copy code" }).click();
+    assert.equal(await demo.evaluate(() => window.copiedText), snippet);
+    await demo.getByRole("button", { name: "Copy message" }).click();
+    assert.equal(await demo.evaluate(() => window.copiedText), source);
+    await demo.getByRole("button", { name: "Edit and resend" }).click();
+    assert.equal(await demo.locator("#input").inputValue(), source);
+    await demo.route("**/api/sendMessage", route => route.fulfill({ json: {} }));
+    const sent = demo.waitForRequest("**/api/sendMessage");
+    await demo.locator(".send").click();
+    assert.deepEqual((await sent).postDataJSON().parts, [{ type: "text", text: source }]);
+  } finally {
+    await demo.close();
+  }
+}
+
 async function checkReplyFiles() {
   const demo = await browser.newPage({ storageState: await page.context().storageState() });
   demo.setDefaultTimeout(5500);
@@ -943,7 +995,7 @@ try {
   assert.equal(await page.locator("#input").inputValue(), draft);
   assert.equal(await page.locator(".att-open").count(), 2);
   await click(".send");
-  await page.waitForSelector(".prose");
+  await page.waitForSelector(".reply > .prose");
   assert.equal(createdSessions.at(-1)?.model.fast, true);
   assert.equal(createdSessions.at(-1)?.model.effort, "medium");
   assert.equal(createdSessions.at(-1)?.approvalMode, "auto");
@@ -1022,6 +1074,7 @@ try {
   await page.waitForSelector(".peek", { state: "detached" });
   await page.emulateMedia({ colorScheme: "light" });
   await shot("mobile-light");
+  await checkPromptMarkdown();
   await checkReplyFiles();
   await checkLinkPreview();
   const phone = await browser.newContext({

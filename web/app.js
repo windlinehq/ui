@@ -469,7 +469,7 @@ function turnHtml(s, t, i, isLast = false) {
   const compact = interrupted && !t.blocks.length && !t.replyFiles?.length && !t.failed;
   return `<article class="turn${t.job ? " job-turn" : ""}${compact ? " interrupted" : ""}" data-turn="${i}" data-k="t:${esc(t.messageId)}" data-fx="rise"${turnSig(s, t, i, isLast, usage ? esc(JSON.stringify(usage)) : "", interrupted)}>
     ${t.job ? jobRow(t.job) : `
-    ${WindlineAttach.messageHtml(t.files, s.id, i)}${t.prompt ? `<div class="prompt">${esc(t.prompt)}</div>` : ""}
+    ${WindlineAttach.messageHtml(t.files, s.id, i)}${t.prompt ? `<div class="prompt prose">${cachedMarkdown(t, t.prompt) || esc(t.prompt)}</div>` : ""}
     <div class="prompt-meta"><time>${clock(t.at)}</time>
       ${t.prompt ? `<button class="ibtn sm" data-act="copy" data-prompt data-turn="${i}" aria-label="Copy message" title="Copy">${icon("copy")}</button>` : ""}
       ${s.archived ? "" : `<button class="ibtn sm" data-act="edit-prompt" data-turn="${i}" aria-label="Edit and resend" title="Edit and resend">${icon("pencil")}</button>`}
@@ -495,15 +495,16 @@ function turnHtml(s, t, i, isLast = false) {
   </article>`;
 }
 
-const parsedBlocks = new WeakMap();
+const parsedMarkdown = new WeakMap();
+function cachedMarkdown(owner, source) {
+  const cached = parsedMarkdown.get(owner);
+  if (cached?.source === source) return cached.html;
+  const html = Transcript.markdown(source);
+  parsedMarkdown.set(owner, { source, html });
+  return html;
+}
 function blocks(t) {
-  return t.blocks.map(b=>{
-    const cached = parsedBlocks.get(b);
-    if (cached?.source===b.p) return cached.html;
-    const html = Transcript.markdown(b.p);
-    parsedBlocks.set(b,{source:b.p,html});
-    return html;
-  }).join("");
+  return t.blocks.map(b => cachedMarkdown(b, b.p)).join("");
 }
 function replyText(t) { return t.blocks.map(b=>b.p).filter(Boolean).join("\n\n"); }
 
