@@ -12,13 +12,6 @@ const histories = new Map(),
   requests = new Map();
 const emptyModel = ["", ""];
 const titleCase = (value) => (value ? value[0].toUpperCase() + value.slice(1) : "");
-const providerBrands = {
-  claudecode: { name: "Claude Code", logo: "claude" },
-  "claude-code": { name: "Claude Code", logo: "claude" },
-  codex: { name: "Codex", logo: "openai" },
-  devin: { name: "Devin", logo: "devin" },
-  opencode: { name: "OpenCode", logo: "opencode" },
-};
 const providerName = (name) => name.replace(/^windline-/, "");
 // The lab behind a model, from valet-ui's rules. First hit wins: open-weight labs come first so
 // distills like "DeepSeek R1 Distill Llama" or "Qwen3 Coder" keep their own mark.
@@ -44,9 +37,9 @@ const LOGO_RULES = [
   [/big pickle/i, "opencode"],
 ];
 const matchLogo = (text) => LOGO_RULES.find(([pattern]) => pattern.test(text))?.[1];
-/** A model's own mark from its id and label, falling back to the harness key when the model is opaque. */
-const logoFor = (info, provider) =>
-  (info.logo && Object.hasOwn(LOGOS, info.logo) ? info.logo : "") || matchLogo(`${info.id} ${info.label}`) || matchLogo(provider) || "";
+/** A model's own mark from its id and label, falling back to the plugin icon at render time. */
+const logoFor = (info) =>
+  (info.logo && modelLogoIds.has(info.logo) ? info.logo : "") || matchLogo(`${info.id} ${info.label}`) || "";
 const refOf = (ref) => (ref ? [ref.provider, ref.model] : emptyModel);
 function isPickerVisibleModel(info) {
   if (info?.metadata?.hidden === true) return false;
@@ -61,9 +54,8 @@ function catalog(models) {
   for (const info of models) {
     const id = info.provider;
     if (!HARNESS_MAP.has(id)) {
-      const name = providerName(id);
-      const brand = Object.hasOwn(providerBrands, name) ? providerBrands[name] : { name: titleCase(name), logo: "" };
-      const item = { id, ...brand, models: [] };
+      const brand = pluginBrands.get(id);
+      const item = { id, name: brand?.displayName || titleCase(providerName(id)), logo: brand?.logo || "", models: [] };
       HARNESS_MAP.set(id, item);
       HARNESSES.push(item);
       MODEL_MAP.set(id, new Map());
@@ -72,7 +64,7 @@ function catalog(models) {
     const m = {
       ...info,
       name: info.label,
-      logo: logoFor(info, providerName(id)),
+      logo: logoFor(info),
       fast: info.supportsFast,
       efforts: (info.efforts || []).map(titleCase),
       ctx: info.contextWindow ? tokens(info.contextWindow) : "",
@@ -139,6 +131,9 @@ async function refreshWorkspace({ progressive = false } = {}) {
     const page = await api("workspace", { cursor });
     if (generation !== workspaceGeneration) return;
     if (first) {
+      const brands = await preparePluginBrands(page.plugins);
+      if (generation !== workspaceGeneration) return;
+      installPluginBrands(brands);
       const before = modelDefaults();
       state.canBrowseProjects = page.canBrowseProjects;
       PROJECTS.splice(0, PROJECTS.length, ...page.projects.map((p) => ({ ...p, path: p.workspaceDir })));

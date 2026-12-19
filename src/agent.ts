@@ -1,3 +1,4 @@
+import { pluginMetadata } from "./plugin-metadata";
 import { warn } from "./log";
 import type { AgentScope, PluginContext, SessionState } from "@windline/sdk";
 import { z } from "zod";
@@ -16,7 +17,13 @@ const model = z.strictObject({
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
   fast: z.boolean().optional(),
 });
+const projectIcon = z.strictObject({
+  mimeType: z.enum(["image/svg+xml", "image/png", "image/webp"]),
+  data: z.base64().min(1).max(87_384),
+  monochrome: z.boolean().optional(),
+});
 const project = z.strictObject({
+  icon: projectIcon.optional(),
   name: id,
   workspaceDir: z.string().min(1).max(4096),
   defaultModel: model.optional(),
@@ -82,7 +89,11 @@ export async function dispatch(
       const canBrowseProjects = !cursor && ["agent.projects.write", "ui.projects.browse"].every(
         permission => ctx.permissions.check({ permission, token }).allowed,
       );
-      return { projects, models, sessions, canBrowseProjects, nextCursor: page.nextCursor };
+      const plugins = models && pluginMetadata(ctx, [
+        ...models.map(model => model.provider),
+        ...ctx.scopes.providers("settings@1"),
+      ]);
+      return { projects, models, plugins, sessions, canBrowseProjects, nextCursor: page.nextCursor };
     }
     case "statuses": {
       const { sessionIds } = z.strictObject({ sessionIds: z.array(sid).max(20) }).parse(body);
@@ -131,7 +142,7 @@ export async function dispatch(
     case "createProject":
       return call(method, { ...project.parse(body), delegation });
     case "updateProject": {
-      const { projectId, patch } = z.strictObject({ projectId: sid, patch: project.partial() }).parse(body);
+      const { projectId, patch } = z.strictObject({ projectId: sid, patch: project.partial().extend({ icon: projectIcon.nullish() }) }).parse(body);
       return call(method, projectId, patch, auth);
     }
     case "deleteProject":

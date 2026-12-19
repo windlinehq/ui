@@ -729,7 +729,12 @@ async function checkModelCatalog() {
         provider: i < 4 ? "codex" : "claudecode", id: "model-" + i, label, contextWindow: 128000,
         efforts: i === 1 ? [] : ["low", "medium", "high", "xhigh"], supportsFast: i === 0,
       }));
-      await route.fulfill({ response, json: { ...workspace, models } });
+      const plugins = [{
+        name: "codex", displayName: "Codex",
+        icon: { mimeType: "image/svg+xml", monochrome: true,
+          data: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle r="5" cx="5" cy="5"/></svg>').toString("base64") },
+      }];
+      await route.fulfill({ response, json: { ...workspace, models, plugins } });
     });
     await demo.goto(site.url + "/#/new");
     const open = demo.locator("[data-act=model]");
@@ -743,6 +748,7 @@ async function checkModelCatalog() {
     assert.ok(menu.width <= 296 && menu.y + menu.height <= chip.y);
     assert.ok(await demo.locator("#message-form").isVisible());
     assert.equal(await picker.locator(".mp-model").innerText(), "Atlas");
+    assert.ok(await picker.locator(".mp-model .logo.mono").evaluate(el => getComputedStyle(el).maskImage.includes("data:image/svg+xml;base64,")));
     assert.equal(await picker.locator(".mp-all").isVisible(), false);
     assert.doesNotMatch(await picker.innerText(), /Codex|Claude Code/);
     await demo.waitForTimeout(360);
@@ -857,6 +863,7 @@ try {
   assert.equal(await page.locator("[name=project]").inputValue(), "workspace");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.motion), "reduce");
   await page.locator("[name=project]").fill("Windline");
+  await click('[data-preset="star"]');
   await page.locator("[name=defaultModel]").click();
   await page.getByRole("listbox", { name: "Default model" }).waitFor();
   assert.equal(await page.locator(".choice-menu .mi").count(), 2);
@@ -864,6 +871,25 @@ try {
   await click(".workspace-form .solid");
   await page.waitForSelector("#input");
   await page.locator("#input").blur();
+  await page.waitForSelector(".project-btn .project-icon.mono");
+  await click(".proj-link");
+  await page.waitForSelector(".project-option .project-icon.mono");
+  await click("[data-edit]");
+  await page.waitForSelector('[data-preset="star"][aria-pressed=true]');
+  await page.locator('.project-icons input[type=file]').setInputFiles({
+    name: "test.svg", mimeType: "image/svg+xml",
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><circle cx="15" cy="15" r="15" fill="blue"/></svg>'),
+  });
+  await page.waitForSelector('[data-icon-upload][aria-pressed=true]');
+  await click(".project-form .solid");
+  await page.waitForSelector(".project-btn .project-icon:not(.mono)");
+  await click(".project-btn");
+  await click("[data-edit]");
+  await page.waitForSelector('[data-icon-upload][aria-pressed=true]');
+  await click('[data-preset="folder"]');
+  await click(".project-form .solid");
+  await page.waitForSelector('.project-btn use[href="#i-folder"]', { state: "attached" });
+  await page.keyboard.press("Escape");
   await click(".proj-link");
   await shot("switch-project");
   assert.equal(await page.locator(".project-btn").isVisible(), false);

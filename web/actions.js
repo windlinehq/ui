@@ -257,8 +257,9 @@ function approvalHtml(ask) {
   const tool = toolApprovalHtml(ask);
   if (tool) return tool;
   const { prompt, metadata = {}, caller } = ask;
-  const id = providerName(String(caller || "").replace(/^plugin:/, "") || String(metadata.provider || ""));
-  const provider = providerBrands[id]?.name || id;
+  const plugin = String(caller || "").replace(/^plugin:/, "") || String(metadata.provider || "");
+  const id = providerName(plugin);
+  const provider = pluginBrands.get(plugin)?.displayName || titleCase(id);
   let title = "Allow this action?", body = prompt, command = "", cwd = "", details = "";
   if (id === "codex") {
     const kinds = {

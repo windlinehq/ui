@@ -69,6 +69,7 @@ const WindlineAuth = (() => {
       if (!auth.signedIn) {
         try {
           const { response, data } = await request("/api/auth/providers");
+          if (response.ok) installPluginBrands(await preparePluginBrands(data.plugins));
           if (response.ok && Array.isArray(data.providers)) providers = data.providers.filter((entry) =>
             entry && typeof entry.name === "string" && typeof entry.label === "string" && typeof entry.flow === "string");
         } catch { providers = []; }
@@ -150,12 +151,19 @@ const WindlineAuth = (() => {
       : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
   }
 
+  function providerIcon(item) {
+    const logo = pluginBrands.get(item.name)?.logo;
+    if (item.flow === "unavailable") return ICON("triangle-alert");
+    if (logo) return logoSpan(logo);
+    return ICON(item.flow === "redirect" ? "external-link" : item.flow === "device_code" ? "monitor" : "user-round");
+  }
+
   function chooser() {
     if (!initialized || auth.phase === "loading") return `${heading("Sign in to Windline", "")}${stateCard("loading")}`;
     if (!providers.length) return `${heading("Sign in to Windline", "")}${stateCard("none")}`;
     const last = lastUsed();
     const rows = providers.map((item) => `<li><a class="auth-pick" href="#/signin/${encodeURIComponent(item.name)}${qs()}" data-provider="${esc(item.name)}">
-      <span class="auth-pick-icon" aria-hidden="true">${ICON(item.flow === "redirect" ? "external-link" : item.flow === "device_code" ? "monitor" : item.flow === "unavailable" ? "triangle-alert" : "user-round")}</span>
+      <span class="auth-pick-icon" aria-hidden="true">${providerIcon(item)}</span>
       <span class="auth-pick-text"><span class="auth-pick-name">${esc(item.label)}</span><span class="auth-pick-hint">${esc(hintFor(item))}</span></span>
       ${item.name === last ? '<span class="auth-tag">Last used</span>' : ""}${ICON("chevron-right", "auth-pick-go")}
     </a></li>`).join("");

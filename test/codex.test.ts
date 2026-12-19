@@ -56,7 +56,11 @@ import(${JSON.stringify(fixture)});
         });
         expect(result.ok).toBeTrue();
       }
-      const { models } = await call<{ models: ModelInfo[] }>("workspace");
+      const { models, plugins } = await call<{ models: ModelInfo[]; plugins: unknown[] }>("workspace");
+      expect(plugins).toContainEqual({
+        name: "windline-codex", displayName: "Codex",
+        icon: { mimeType: "image/svg+xml", monochrome: true, data: expect.stringMatching(/^PHN2Zy/) },
+      });
       expect(models.length).toBeGreaterThan(0);
       if (native) expect(models[0].runBlockedReason).toBeUndefined();
       else {

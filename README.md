@@ -2,6 +2,8 @@
 
 A web interface for Windline Core that listens on loopback by default. It discovers sign-in methods through `auth@1`, works with projects and conversations through `agent@1`, and renders each installed `settings@1` provider’s schema. The browser uses the approved Windline shell, IBM Plex Sans, Monaspace Neon, and the local brand and icon assets.
 
+The model picker, settings and sign-in chooser use plugin icons from Core. Declare `icon` in the plugin’s `windline.json` as a relative image path or as `{ "path": "src/icon.svg", "monochrome": true }`. Upgrade Core before installing plugins with the new manifest fields.
+
 ## Install from source
 
 Use Bun, Git, and an initialized Windline home. Keep sibling checkouts named `core`, `agent`, and `ui`. Bun installs `@windline/sdk` from npm. Use compatible Core and Agent checkouts for the running service and integration tests.
@@ -132,6 +134,7 @@ Click a workspace link in a reply to preview the file. Links such as `src/auth.t
 
 - Sign-in uses provider forms, additional challenges, redirects, and device codes. Redirect providers must accept the callback at the browser’s origin under `/api/auth/callback` and return their parameters by GET. The UI server keeps the Core token in memory. The browser sends an opaque session ID in the HttpOnly `wl_session` cookie. The UI ignores session IDs in URLs and removes the obsolete `_wl_auth` reload marker from old links. Expiry, revocation, logout and plugin shutdown invalidate access. Restarting the UI requires signing in again.
 - Select the project name in the sidebar to search, switch, add, or edit projects. Select **Choose folder** to browse without leaving the sidebar. **Use this folder** confirms the selection. The back arrow returns to the form without changing it. Select the pencil to type a path, or enter one directly if you lack browsing permission.
+- In **Add project** or **Edit project**, choose a project icon or use the image button to upload a picture. The browser makes a 96 × 96 PNG thumbnail. Select the folder to clear a custom icon. Saving updates the project for everyone through `agent@1`.
 - Drag an idle session onto another session in the same project to nest it. Drag a child to **Move to top level** to detach it. The session menu also offers **Set parent**, **Change parent**, and **Remove parent**. The original source of a fork stays linked.
 - Ctrl/⌘ K opens search, Ctrl/⌘ B toggles the sidebar, Alt ↑ goes to a parent session, and Shift Enter inserts a line break. Use the history filters to restore an archived session. Editing brings a prompt and its attachments back to the composer. Rewinding changes conversation history and leaves workspace files alone.
 - Text drafts and project selection are saved per account in tab session storage. Preferences are local to the browser. Draft file bytes are memory-only and disappear on reload. Sending uploads up to 10 files, 20 MiB each and 50 MiB total. Provider limits may be lower. Sent files load from Agent by session, message, and blob ID.

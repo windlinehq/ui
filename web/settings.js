@@ -131,7 +131,7 @@ function sideSettings(r) {
 
 function navGroups(current) {
   function link(item) {
-    const logo = item.provider && harness(item.provider)?.logo;
+    const logo = item.provider && pluginBrands.get(item.provider)?.logo;
     const glyph = item.id === "chat" ? "message-square" : item.id === "appearance" ? "sun" : "settings";
     return `<a href="#/settings/${settingsEscape(item.id)}" ${current === item.id ? 'aria-current="page"' : ""}>
       ${logo ? logoSpan(logo) : icon(glyph)}<span>${settingsEscape(item.name)}</span>${icon("chevron-right", "nav-next")}</a>`;

@@ -290,7 +290,7 @@ function sideSessions(r) {
     <div class="session-stack">
       <div class="project-slot"><div class="project-content">
         <button class="row-btn project-btn" data-act="project-menu" aria-controls="projects" aria-expanded="${!!$(".project-menu")}">
-          ${icon("folder")}<span class="grow name">${esc(p.name)}</span>${icon("chevrons-up-down", "trail")}
+          ${projectMark(p)}<span class="grow name">${esc(p.name)}</span>${icon("chevrons-up-down", "trail")}
         </button>
         <div class="is-frozen" id="projects" data-k="projects"></div>
       </div></div>
@@ -1303,7 +1303,7 @@ function projectMenu(add = false) {
   const searchTerms = PROJECTS.map(p => (p.name + " " + p.path).toLowerCase());
   const rows = PROJECTS.map(p => `<div class="project-option">
     <button class="mi" aria-pressed="${p.id === state.project}" data-p="${esc(p.id)}">
-      ${icon("folder")}<span class="grow">${esc(p.name)}</span>${p.id === state.project ? icon("check") : ""}</button>
+      ${projectMark(p)}<span class="grow">${esc(p.name)}</span>${p.id === state.project ? icon("check") : ""}</button>
     <button class="ibtn sm" data-edit="${esc(p.id)}" aria-label="Edit ${esc(p.name)}" title="Edit project">${icon("pencil")}</button>
     </div>`);
   const pop = document.createElement("section");
@@ -1379,7 +1379,7 @@ function sessionMenu(t, id) {
     s.hasOverride ? item("inherit","settings","Use default model",!allowed) : "",
     item("fork", "git-fork", "Fork", !allowed),
     item("archive", "archive", s.archived ? "Restore" : "Archive", !allowed),
-    allowed && others.length ? `<hr><div class="mh">Move to project</div>${others.map((p) => `<button class="mi" role="menuitem" data-a="move" data-p="${p.id}">${icon("folder-input")}<span class="grow">${esc(p.name)}</span></button>`).join("")}` : "",
+    allowed && others.length ? `<hr><div class="mh">Move to project</div>${others.map((p) => `<button class="mi" role="menuitem" data-a="move" data-p="${p.id}">${projectMark(p, "folder-input")}<span class="grow">${esc(p.name)}</span></button>`).join("")}` : "",
     "<hr>", item("delete", "trash-2", "Delete", !allowed),
     allowed ? "" : '<div class="mh">Finish the current request first.</div>',
   ].join("");
@@ -1458,7 +1458,7 @@ function palette(trigger, opts = {}) {
     { label: "Settings", icon: "settings", run: () => go("#/settings") },
     ...(phone() ? [] : [{ label: state.nav === "open" ? "Collapse sidebar" : "Expand sidebar", icon: "panel-left", kbd: (isMac ? "⌘" : "Ctrl ") + "B", run: () => setNav(state.nav === "open" ? "rail" : "open") }]),
     ...(r.view === "session" && (FILES[r.id] || []).length ? [{ label: "Show files", icon: "files", run: () => showPreview(null) }] : []),
-    ...PROJECTS.filter((p) => p.id !== state.project).map((p) => ({ label: `Switch to ${p.name}`, icon: "folder", run: () => switchProject(p.id) })),
+    ...PROJECTS.filter((p) => p.id !== state.project).map((p) => ({ label: `Switch to ${p.name}`, project: p, run: () => switchProject(p.id) })),
     { label: theme() === "dark" ? "Use light theme" : "Use dark theme", icon: theme() === "dark" ? "sun" : "moon", run: () => { state.settings.theme = theme() === "dark" ? "Light" : "Dark"; saveSettings(); Motion.crossfade(render); } },
   ];
   historyPalette(actions, opts);

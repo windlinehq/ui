@@ -51,6 +51,79 @@ function switchProject(id) {
   go("#/new");
 }
 
+function projectMark(project, fallback = "folder") {
+  const src = iconDataUrl(project?.icon);
+  if (!src) return icon(fallback);
+  return `<span aria-hidden="true" class="logo project-icon${project.icon.monochrome ? " mono" : ""}" style="--img:url('${src}')"></span>`;
+}
+
+function projectIconPicker(form, initial, note) {
+  const picker = $(".project-icons", form);
+  const upload = $("[data-icon-upload]", picker);
+  const file = $("input", picker);
+  const presets = new Map([["folder", null]]);
+  for (const key of ["star", "terminal", "globe", "git-fork"]) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONS[key]}</svg>`;
+    presets.set(key, { mimeType: "image/svg+xml", data: btoa(svg), monochrome: true });
+  }
+  let selected = initial || null;
+  function choose(value) {
+    selected = value;
+    let custom = true;
+    for (const button of $$("[data-preset]", picker)) {
+      const active = presets.get(button.dataset.preset)?.data === selected?.data;
+      button.setAttribute("aria-pressed", String(active));
+      if (active) custom = false;
+    }
+    upload.setAttribute("aria-pressed", String(custom));
+    upload.innerHTML = custom ? projectMark({ icon: selected }, "image") : icon("image");
+    note.textContent = "";
+  }
+  for (const [key, value] of presets) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ibtn";
+    button.dataset.preset = key;
+    button.title = key === "folder" ? "Default folder" : titleCase(key.replace("-", " "));
+    button.setAttribute("aria-label", button.title);
+    button.innerHTML = icon(key);
+    button.onclick = () => choose(value);
+    picker.insertBefore(button, upload);
+  }
+  choose(selected);
+  upload.onclick = () => file.click();
+  file.onchange = async () => {
+    const source = file.files[0];
+    if (!source) return;
+    file.value = "";
+    if (source.size > 10 * 1024 * 1024) {
+      note.textContent = "Choose an image smaller than 10 MB.";
+      return;
+    }
+    const url = URL.createObjectURL(source);
+    const submit = $("button.solid", form);
+    picker.inert = submit.disabled = true;
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      // Keep the thumbnail small enough for agent@1, even for a photo.
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 96;
+      const scale = 96 / Math.max(image.naturalWidth, image.naturalHeight);
+      const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
+      canvas.getContext("2d").drawImage(image, (96 - width) / 2, (96 - height) / 2, width, height);
+      choose({ mimeType: "image/png", data: canvas.toDataURL().split(",")[1] });
+    } catch {
+      note.textContent = "Couldn’t read that image. Try a PNG, JPEG, WebP or SVG.";
+    } finally {
+      URL.revokeObjectURL(url);
+      picker.inert = submit.disabled = false;
+    }
+  };
+  return () => (initial?.data === selected?.data ? {} : { icon: selected });
+}
+
 function projectForm(d, p, cancel) {
   const projects = wsProjects();
   const models = HARNESSES.flatMap(h=>h.models.filter(isPickerVisibleModel));
@@ -61,6 +134,10 @@ function projectForm(d, p, cancel) {
     <form class="workspace-form project-form" autocomplete="off">
       <button type="button" class="btn project-browse" data-browse-folder>${icon("folder")}<span></span>${icon("chevron-right")}</button>
       <label>Project name<input name="project" maxlength="64" placeholder="Name this project" value="${esc(p?.name || "")}"></label>
+      <fieldset class="project-icons"><legend>Project icon</legend>
+        <button type="button" class="ibtn" data-icon-upload aria-label="Upload project icon" title="Upload project icon"></button>
+        <input type="file" hidden accept="image/png,image/jpeg,image/webp,image/svg+xml">
+      </fieldset>
       ${options ? `<label>Default model<select name="defaultModel"><option value="" ${currentIndex < 0 ? "selected" : ""}>${p ? "Keep current default" : "Use Agent default"}</option>${options}</select></label>` : ""}
       <p class="field-note" role="alert"></p>
       <div class="acts">${p ? `<button type="button" class="btn quiet danger" data-remove>Remove</button>` : ""}
@@ -85,6 +162,7 @@ function projectForm(d, p, cancel) {
   heading.textContent = title;
   const name = $("[name=project]", d);
   const note = $(".field-note", d);
+  const iconPatch = projectIconPicker(form, p?.icon, note);
   const browseButton = $("[data-browse-folder]", d);
   const browser = $("[data-project-browser]", d);
   const folder = $("[name=folder]", browser);
@@ -271,9 +349,9 @@ function projectForm(d, p, cancel) {
       const changed = chosen && (chosen.provider !== current?.provider || chosen.id !== current?.model);
       const selection = changed ? { defaultModel: { provider: chosen.provider, model: chosen.id } } : {};
       if (p) {
-        await api("updateProject", { projectId: p.id, patch: { name: title, workspaceDir: path, ...selection } });
+        await api("updateProject", { projectId: p.id, patch: { name: title, workspaceDir: path, ...selection, ...iconPatch() } });
       } else {
-        created = await api("createProject", { name: title, workspaceDir: path, ...selection });
+        created = await api("createProject", { name: title, workspaceDir: path, ...selection, ...iconPatch() });
       }
       closeProjects();
       if (changed) delete state.modelProject;
@@ -652,7 +730,7 @@ function historyPalette(actions, opts = {}) {
       const acts = quick ? actions.filter((action) => !q || action.label.toLocaleLowerCase().includes(q)) : [];
       items = [...sessions, ...acts];
       const row = (item, index) => `<div class="pal-item" role="option" id="pal-${index}" data-i="${index}" aria-selected="false">
-        ${icon(item.icon)}<span class="grow"><span class="pal-title">${highlight(item.label, q)}</span>
+        ${item.project ? projectMark(item.project) : icon(item.icon)}<span class="grow"><span class="pal-title">${highlight(item.label, q)}</span>
         ${item.preview ? `<span class="pal-preview">${item.preview}</span>` : ""}
         ${item.hint ? `<span class="hint">${esc(item.hint)}</span>` : ""}</span>
         ${item.status ? wsSessionStatus(item.status === "archived" ? { ...item, status: undefined } : item) : ""}${item.kbd ? `<kbd>${esc(item.kbd)}</kbd>` : ""}</div>`;

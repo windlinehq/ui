@@ -1,4 +1,4 @@
-// Provider marks (copied from valet-ui). Colour marks draw as images; mono marks are masks filled with currentColor.
+// Model marks (copied from valet-ui). Colour marks draw as images; mono marks are masks filled with currentColor.
 const LOGOS = {
  claude: { mono: false, url: "url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20100%20100%22%20fill%3D%22hsl(14.8%2C%2063.1%25%2C%2059.6%25)%22%3E%3Cpath%20d%3D%22m19.6%2066.5%2019.7-11%20.3-1-.3-.5h-1l-3.3-.2-11.2-.3L14%2053l-9.5-.5-2.4-.5L0%2049l.2-1.5%202-1.3%202.9.2%206.3.5%209.5.6%206.9.4L38%2049.1h1.6l.2-.7-.5-.4-.4-.4L29%2041l-10.6-7-5.6-4.1-3-2-1.5-2-.6-4.2%202.7-3%203.7.3.9.2%203.7%202.9%208%206.1L37%2036l1.5%201.2.6-.4.1-.3-.7-1.1L33%2025l-6-10.4-2.7-4.3-.7-2.6c-.3-1-.4-2-.4-3l3-4.2L28%200l4.2.6L33.8%202l2.6%206%204.1%209.3L47%2029.9l2%203.8%201%203.4.3%201h.7v-.5l.5-7.2%201-8.7%201-11.2.3-3.2%201.6-3.8%203-2L61%202.6l2%202.9-.3%201.8-1.1%207.7L59%2027.1l-1.5%208.2h.9l1-1.1%204.1-5.4%206.9-8.6%203-3.5L77%2013l2.3-1.8h4.3l3.1%204.7-1.4%204.9-4.4%205.6-3.7%204.7-5.3%207.1-3.2%205.7.3.4h.7l12-2.6%206.4-1.1%207.6-1.3%203.5%201.6.4%201.6-1.4%203.4-8.2%202-9.6%202-14.3%203.3-.2.1.2.3%206.4.6%202.8.2h6.8l12.6%201%203.3%202%201.9%202.7-.3%202-5.1%202.6-6.8-1.6-16-3.8-5.4-1.3h-.8v.4l4.6%204.5%208.3%207.5L89%2080.1l.5%202.4-1.3%202-1.4-.2-9.2-7-3.6-3-8-6.8h-.5v.7l1.8%202.7%209.8%2014.7.5%204.5-.7%201.4-2.6%201-2.7-.6-5.8-8-6-9-4.7-8.2-.5.4-2.9%2030.2-1.3%201.5-3%201.2-2.5-2-1.4-3%201.4-6.2%201.6-8%201.3-6.4%201.2-7.9.7-2.6v-.2H49L43%2072l-9%2012.3-7.2%207.6-1.7.7-3-1.5.3-2.8L24%2086l10-12.8%206-7.9%204-4.6-.1-.5h-.3L17.2%2077.4l-4.7.6-2-2%20.2-3%201-1%208-5.5Z%22%3E%3C%2Fpath%3E%3C%2Fsvg%3E\")" },
  openai: { mono: true, url: "url(\"data:image/svg+xml,%3Csvg%20viewBox%3D'0%200%20320%20320'%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%3E%3Cpath%20d%3D'm297.06%20130.97c7.26-21.79%204.76-45.66-6.85-65.48-17.46-30.4-52.56-46.04-86.84-38.68-15.25-17.18-37.16-26.95-60.13-26.81-35.04-.08-66.13%2022.48-76.91%2055.82-22.51%204.61-41.94%2018.7-53.31%2038.67-17.59%2030.32-13.58%2068.54%209.92%2094.54-7.26%2021.79-4.76%2045.66%206.85%2065.48%2017.46%2030.4%2052.56%2046.04%2086.84%2038.68%2015.24%2017.18%2037.16%2026.95%2060.13%2026.8%2035.06.09%2066.16-22.49%2076.94-55.86%2022.51-4.61%2041.94-18.7%2053.31-38.67%2017.57-30.32%2013.55-68.51-9.94-94.51zm-120.28%20168.11c-14.03.02-27.62-4.89-38.39-13.88.49-.26%201.34-.73%201.89-1.07l63.72-36.8c3.26-1.85%205.26-5.32%205.24-9.07v-89.83l26.93%2015.55c.29.14.48.42.52.74v74.39c-.04%2033.08-26.83%2059.9-59.91%2059.97zm-128.84-55.03c-7.03-12.14-9.56-26.37-7.15-40.18.47.28%201.3.79%201.89%201.13l63.72%2036.8c3.23%201.89%207.23%201.89%2010.47%200l77.79-44.92v31.1c.02.32-.13.63-.38.83l-64.41%2037.19c-28.69%2016.52-65.33%206.7-81.92-21.95zm-16.77-139.09c7-12.16%2018.05-21.46%2031.21-26.29%200%20.55-.03%201.52-.03%202.2v73.61c-.02%203.74%201.98%207.21%205.23%209.06l77.79%2044.91-26.93%2015.55c-.27.18-.61.21-.91.08l-64.42-37.22c-28.63-16.58-38.45-53.21-21.95-81.89zm221.26%2051.49-77.79-44.92%2026.93-15.54c.27-.18.61-.21.91-.08l64.42%2037.19c28.68%2016.57%2038.51%2053.26%2021.94%2081.94-7.01%2012.14-18.05%2021.44-31.2%2026.28v-75.81c.03-3.74-1.96-7.2-5.2-9.06zm26.8-40.34c-.47-.29-1.3-.79-1.89-1.13l-63.72-36.8c-3.23-1.89-7.23-1.89-10.47%200l-77.79%2044.92v-31.1c-.02-.32.13-.63.38-.83l64.41-37.16c28.69-16.55%2065.37-6.7%2081.91%2022%206.99%2012.12%209.52%2026.31%207.15%2040.1zm-168.51%2055.43-26.94-15.55c-.29-.14-.48-.42-.52-.74v-74.39c.02-33.12%2026.89-59.96%2060.01-59.94%2014.01%200%2027.57%204.92%2038.34%2013.88-.49.26-1.33.73-1.89%201.07l-63.72%2036.8c-3.26%201.85-5.26%205.31-5.24%209.06l-.04%2089.79zm14.63-31.54%2034.65-20.01%2034.65%2020v40.01l-34.65%2020-34.65-20z'%2F%3E%3C%2Fsvg%3E\")" },
@@ -58,3 +58,58 @@ function logoPairCss() {
   st.textContent = css + logoPairCss();
   document.head.append(st);
 })();
+
+// A plugin may use the same artwork as a model. Reuse that mark so it is
+// drawn just once. Never use a plugin name as a selector or inline its SVG.
+const modelLogoIds = new Set(Object.keys(LOGOS));
+const pluginBrands = new Map();
+
+function iconDataUrl(icon) {
+  if (!icon || !["image/svg+xml", "image/png", "image/webp"].includes(icon.mimeType)
+      || typeof icon.data !== "string" || icon.data.length > 87384 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(icon.data)) return "";
+  return `data:${icon.mimeType};base64,${icon.data}`;
+}
+
+async function preparePluginBrands(plugins = []) {
+  return Promise.all(plugins.map(async ({ name, displayName, icon }) => {
+    const brand = { name, displayName };
+    const src = iconDataUrl(icon);
+    if (!src) return brand;
+    try {
+      const mono = !!icon.monochrome;
+      if (icon.mimeType === "image/svg+xml") {
+        const url = `url("data:image/svg+xml,${encodeURIComponent(atob(icon.data).trim())}")`;
+        for (const id of modelLogoIds) {
+          if (LOGOS[id].url === url && LOGOS[id].mono === mono) return { ...brand, logo: id };
+        }
+      }
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      return { ...brand, image: { mono, url: `url("${image.src}")` } };
+    } catch {
+      return brand;
+    }
+  }));
+}
+
+function installPluginBrands(brands) {
+  pluginBrands.clear();
+  for (const id of Object.keys(LOGOS)) if (!modelLogoIds.has(id)) delete LOGOS[id];
+  let css = "";
+  for (const { name, displayName, logo, image } of brands) {
+    const id = image ? "plugin-" + pluginBrands.size : logo;
+    if (image) {
+      LOGOS[id] = image;
+      css += `.logo-${id}{--img:${image.url}}\n`;
+    }
+    pluginBrands.set(name, { displayName, logo: id });
+  }
+  let style = document.getElementById("wl-plugin-logos");
+  if (!style) {
+    style = document.createElement("style");
+    style.id = "wl-plugin-logos";
+    document.head.append(style);
+  }
+  if (style.textContent !== css) style.textContent = css;
+}

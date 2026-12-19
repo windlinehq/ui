@@ -84,12 +84,17 @@ async function writeSiblingPlugin(home: string, repositoryName: "context" | "age
   const sourceManifest = JSON.parse(await readFile(join(repository, "windline.json"), "utf8")) as {
     name: string;
     entry: string;
+    icon?: string | { path: string };
     [field: string]: unknown;
   };
   const sourceEntry = resolve(repository, sourceManifest.entry);
   const pluginDirectory = join(home, "plugins", sourceManifest.name);
   await mkdir(pluginDirectory, { recursive: true });
 
+  if (sourceManifest.icon) {
+    const icon = typeof sourceManifest.icon === "string" ? sourceManifest.icon : sourceManifest.icon.path;
+    await Bun.write(join(pluginDirectory, icon), Bun.file(join(repository, icon)));
+  }
   const manifest = { ...sourceManifest, entry: "index.ts" };
   await writeFile(join(pluginDirectory, "windline.json"), JSON.stringify(manifest, null, 2));
   const sourceUrl = JSON.stringify(pathToFileURL(sourceEntry).href);

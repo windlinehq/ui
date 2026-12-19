@@ -1,3 +1,4 @@
+import { pluginMetadata } from "./plugin-metadata";
 import { warn } from "./log";
 import { getAuthForm, isAuthFormPayload } from "@windline/sdk";
 import type {
@@ -347,7 +348,8 @@ export class Auth {
       }
       found.push({ name, label: entry.info.label, flow: entry.info.flow, ...(form ? { form } : {}) });
     }
-    return json({ providers: found });
+    const plugins = pluginMetadata(this.ctx, found.map(item => item.name));
+    return json({ providers: found, plugins });
   }
 
   private async begin(
