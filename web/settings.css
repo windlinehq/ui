@@ -62,6 +62,36 @@
 .settings-switch { margin-left: auto; }
 .settings-input-meta { display: flex; gap: 10px; flex-wrap: wrap; color: var(--faint); font-size: 11.5px; }
 .settings-input-meta > span + span { padding-left: 10px; border-left: 1px solid var(--line); }
+.settings-picker-field .settings-input-meta { align-items: center; min-height: 22px; gap: 0 8px; }
+.settings-picker-field .settings-input-meta .btn { margin: 0; padding: 0 3px; min-height: 22px; height: 22px; }
+.settings-picker-field > .settings-control-line { width: 300px; }
+.settings-picker { width: 100%; }
+[data-settings-picker] {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; padding: 6px 11px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--raised);
+  text-align: left; font-size: 13.5px;
+}
+[data-settings-picker]:enabled:is(:hover, [aria-expanded=true]) { border-color: var(--faint); }
+[data-settings-picker]:disabled { opacity: .62; cursor: default; }
+[data-settings-picker] > span[id] { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+[data-settings-picker] > .icon { width: 14px; color: var(--faint); }
+.settings-tuning { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.settings-tuning label:not(.switch) { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.settings-tuning select:not([multiple]) { flex: 1; min-width: 80px; min-height: 32px; font-size: 13px; padding-block: 4px; }
+.settings-tuning select + label { margin-left: 6px; }
+.settings-choices .mp-search input { min-width: 0; }
+.settings-choices .mp-m { flex: 1 1 auto; }
+.settings-choices .mp-row .mi .grow { white-space: normal; overflow-wrap: anywhere; }
+.mp.settings-choices .mp-row .mi { padding-block: 6px; }
+.settings-choices .mp-row .mi small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+.settings-choices .mp-row .mi[aria-pressed=true] { background: var(--selected); }
+.settings-choices .mh { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
+.settings-choices .mh .logo { width: 14px; height: 14px; }
+.settings-check { flex: none; border: 1px solid var(--line-strong); border-radius: 4px; }
+.settings-check .icon { visibility: hidden; width: 14px; height: 14px; }
+[aria-checked=true] .settings-check { border-color: var(--solid); background: var(--solid); }
+.menu .mi[aria-checked=true] .settings-check .icon { visibility: visible; color: var(--on-solid); }
+.settings-picker-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 8px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
 .settings-secret-state { color: var(--faint); font-size: 12px; white-space: nowrap; }
 .settings-object { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; width: 100%; }
 .settings-field .settings-control-line > :is(select, input:not([type=checkbox])) { width: 100%; }
@@ -152,6 +182,7 @@
 /* Stack controls according to the available pane width, including a narrow desktop pane. */
 @container (max-width: 500px) {
   .settings-object { grid-template-columns: minmax(0, 1fr); }
+  .settings-picker-field > .settings-control-line { width: 100%; }
   .settings-input:not(.stack):not(:has(.settings-switch)), .srow-set:has(> select) {
     flex-direction: column; align-items: stretch; gap: 9px;
   }
@@ -163,6 +194,8 @@
 
 @media (max-width: 720px), (max-height: 600px) {
   :where(.app, body > .dialog, .pal-filters) select:not([multiple]) { min-height: 44px; font-size: 16px; }
+  [data-settings-picker] { min-height: 44px; font-size: 15px; }
+  .settings-picker-footer .btn { height: 38px; }
 }
 
 /* Theme gallery in Appearance settings */

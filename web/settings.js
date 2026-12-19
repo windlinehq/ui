@@ -205,25 +205,30 @@ function settingsRenderConfigField(record, key, schema) {
   const value = raw === null || raw === undefined ? schema.default : raw;
   const disabled = record.busy || record.stale || !record.description.writable;
   const options = settingsFieldOptions(record.description, meta, schema);
+  const picker = !schema.writeOnly && ["model", "models", "tools", "multiselect"].includes(meta.control);
   const required = Array.isArray(record.description.schema?.required) && record.description.schema.required.includes(key);
   const help = schema.description ? `<div class="help" id="${id}-help">${settingsEscape(schema.description)}</div>` : "";
+  const context = { mode: "config", provider: record.provider, key, options, disabled, required };
   const control = schema.writeOnly === true
     ? `<span class="settings-disabled">Sensitive values are managed by the plugin.</span>`
-    : settingsRenderSchemaValue(schema, value, { mode: "config", provider: record.provider, key, options, disabled, required }, [], id);
+    : picker ? settingsPickerField(meta.control, value, context, id)
+    : settingsRenderSchemaValue(schema, value, context, [], id);
   const dirtyLabel = dirty ? `<span>${raw === null ? "Reset on save" : "Unsaved"}</span>` : "";
   const timing = meta.live === true ? "Applies when saved" : "Takes effect after restart";
-  const info = `<div class="settings-input-meta"><span>${timing}</span>${dirtyLabel}</div>`;
   const reset = dirty || Object.hasOwn(record.description.values || {}, key)
     ? `<button type="button" class="btn quiet sm" data-settings-reset="${settingsEscape(key)}" data-settings-provider="${settingsEscape(record.provider)}" ${disabled ? "disabled" : ""}>Use default</button>` : "";
+  const info = `<div class="settings-input-meta"><span>${timing}</span>${dirtyLabel}${picker ? reset : ""}</div>`;
   const type = Array.isArray(schema.type) ? schema.type.find((entry) => entry !== "null") : schema.type;
-  const complex = type === "object" || type === "array" || ["multiline", "json", "multiselect"].includes(meta.control);
+  const complex = !picker && (type === "object" || type === "array" || ["multiline", "json"].includes(meta.control));
   const label = complex
     ? `<div class="settings-input-label" id="${id}-label">${settingsEscape(title)}${required ? '<span aria-hidden="true">*</span>' : ""}</div>`
     : `<label class="settings-input-label" id="${id}-label" for="${id}">${settingsEscape(title)}${required ? '<span aria-hidden="true">*</span>' : ""}</label>`;
-  return `<div class="srow-set settings-input${complex ? " stack" : ""}" data-setting-id="${settingsEscape(key)}"><div class="txt">${label}${help}${info}</div><div class="settings-control-line">${control}${reset}</div></div>`;
+  return `<div class="srow-set settings-input${complex ? " stack" : ""}${picker ? " settings-picker-field" : ""}" data-setting-id="${settingsEscape(key)}"><div class="txt">${label}${help}${info}</div><div class="settings-control-line">${control}${picker ? "" : reset}</div></div>`;
 }
 function settingsFieldOptions(description, meta, schema) {
   if (meta.options && Array.isArray(description.options?.[meta.options])) return description.options[meta.options];
+  if (["multiselect", "models", "tools"].includes(meta.control) && Array.isArray(schema.items?.enum))
+    return schema.items.enum.map(value => ({ value, label: String(value) }));
   if (Array.isArray(schema.enum)) return schema.enum.map((value) => ({ value, label: String(value) }));
   if (Object.hasOwn(schema, "const")) return [{ value: schema.const, label: String(schema.const), disabled: true }];
   return [];
@@ -551,6 +556,10 @@ function settingsHandleClick(event) {
   if (!button) return;
   const record = settingsRecords.get(button.dataset.settingsProvider);
   if (!record) return;
+  if (button.dataset.settingsPicker !== undefined) {
+    event.preventDefault(); event.stopPropagation();
+    settingsOpenPicker(record, button.dataset.settingsPicker, button); return;
+  }
   if (button.hasAttribute("data-settings-refresh")) {
     event.preventDefault();
     if (Object.keys(record.draft).length && !window.confirm("Discard unsaved changes and reload the latest configuration?")) return;

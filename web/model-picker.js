@@ -2,6 +2,21 @@ function effortName(effort) {
   return effort === "Xhigh" ? "Extra high" : effort;
 }
 
+// Both pickers use provider/model pairs scoped to the signed-in account.
+function modelFavorites() {
+  const name = "modelFavorites:" + WindlineAuth.userId;
+  const saved = store.get(name, []);
+  const favorites = new Set(Array.isArray(saved) ? saved : []);
+  return {
+    has: key => favorites.has(key),
+    toggle(key) {
+      if (!favorites.delete(key)) favorites.add(key);
+      store.set(name, [...favorites]);
+      return favorites.has(key);
+    },
+  };
+}
+
 // Which lab made a model, for colouring its controls: its own mark (state.js), else the harness's.
 // Thinking Machines has no mark yet, so its colour is matched by name.
 function modelBrand(m) {
@@ -22,11 +37,7 @@ function modelPicker(trigger) {
       || (a.metadata?.pickerOrder ?? 0) - (b.metadata?.pickerOrder ?? 0)));
   if (!models.length) { toast("No models available. Check your provider settings."); synchronize(); return; }
 
-  const saved = name => {
-    const value = store.get(name + ":" + WindlineAuth.userId, []);
-    return Array.isArray(value) ? value : [];
-  };
-  const favorites = new Set(saved("modelFavorites"));
+  const favorites = modelFavorites();
   const key = m => JSON.stringify([m.provider, m.id]);
   const isCurrent = m => m.provider === current()[0] && m.id === current()[1];
   const starred = m => favorites.has(key(m));
@@ -198,9 +209,7 @@ function modelPicker(trigger) {
     else if (b.matches(".mp-back")) page(false);
     else if (b.matches(".mp-star")) {
       const m = modelOf(b);
-      if (starred(m)) favorites.delete(key(m)); else favorites.add(key(m));
-      store.set("modelFavorites:" + WindlineAuth.userId, [...favorites]);
-      b.setAttribute("aria-pressed", String(starred(m)));
+      b.setAttribute("aria-pressed", String(favorites.toggle(key(m))));
     } else if (b.matches(".mi")) select(b, event.detail === 0);
     else if (b.matches(".mp-fast")) void pick(current(), effort(), !fast());
     else if (b.matches(".mp-reset")) void pick(current(), preferredEffort(model(current())), fast());

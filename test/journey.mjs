@@ -722,13 +722,13 @@ async function checkModelCatalog() {
   demo.setDefaultTimeout(5500);
   demo.on("pageerror", error => errors.push(error.message));
   try {
+    const models = ["Atlas", "Atlas Mini", "Atlas Pro", "Atlas Nano", "Nova", "Nova Lite", "Nova Max", "Nova Pro", "Nova 2"].map((label, i) => ({
+      provider: i < 4 ? "codex" : "claudecode", id: "model-" + i, label, contextWindow: 128000,
+      efforts: i === 1 ? [] : ["low", "medium", "high", "xhigh"], supportsFast: i === 0,
+    }));
     await demo.route("**/api/workspace", async route => {
       const response = await route.fetch();
       const workspace = await response.json();
-      const models = ["Atlas", "Atlas Mini", "Atlas Pro", "Atlas Nano", "Nova", "Nova Lite", "Nova Max", "Nova Pro", "Nova 2"].map((label, i) => ({
-        provider: i < 4 ? "codex" : "claudecode", id: "model-" + i, label, contextWindow: 128000,
-        efforts: i === 1 ? [] : ["low", "medium", "high", "xhigh"], supportsFast: i === 0,
-      }));
       const plugins = [{
         name: "codex", displayName: "Codex",
         icon: { mimeType: "image/svg+xml", monochrome: true,
@@ -808,6 +808,66 @@ async function checkModelCatalog() {
     await open.click();
     await query.waitFor();
     await demo.keyboard.press("Escape");
+    await demo.keyboard.press("Escape");
+    await picker.waitFor({ state: "detached" });
+
+    // Settings gets its own permitted options, with the same account's favorites.
+    await demo.route("**/api/config", async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      if (!data.options) return route.fulfill({ response });
+      data.options.modelRefs = models.map(({ provider, id, label, efforts, supportsFast }) =>
+        ({ value: { provider, model: id }, label, efforts, supportsFast }));
+      data.options.modelKeys = models.map(({ provider, id, label }) => ({ provider, value: provider + "/" + id, label }));
+      data.options.toolNames = [
+        { provider: "files", label: "read", value: "files/read" },
+        { provider: "files", label: "write", value: "files/write", disabled: true },
+        { provider: "shell", label: "run", value: "shell/run" },
+      ];
+      data.values.hiddenTools = ["missing/tool"];
+      await route.fulfill({ response, json: data });
+    });
+    await demo.goto(site.url + "/#/settings");
+    await demo.locator('.page.set-nav a[href*="provider-"]').click();
+    const utility = demo.locator('[data-settings-picker="utilityModel"]');
+    await utility.click();
+    assert.ok(await fits());
+    assert.equal(await picker.locator(".mi").count(), models.length);
+    assert.match(await picker.locator(".mi").first().innerText(), /Nova Max/);
+    const filter = picker.getByRole("textbox");
+    await filter.fill("nothing");
+    assert.ok(await picker.getByText("No matching models").isVisible());
+    await filter.fill("codex model-1");
+    await filter.press("Enter");
+    assert.match(await utility.innerText(), /Atlas Mini/);
+    assert.equal(await demo.locator('[data-setting-id="utilityModel"] .settings-tuning').count(), 0);
+    await demo.setViewportSize({ width: 1280, height: 800 });
+    await utility.click();
+    await demo.waitForTimeout(300);
+    await demo.screenshot({ path: join(output, "settings-models.png") });
+    await filter.fill("codex atlas");
+    await filter.press("ArrowDown");
+    await demo.keyboard.press("Enter");
+    await demo.locator('[data-setting-id="utilityModel"] .settings-tuning').waitFor();
+    await demo.locator('[data-settings-picker="hiddenModels"]').click();
+    await filter.fill("nova lite");
+    await picker.getByRole("checkbox", { name: "Nova Lite" }).click();
+    await picker.getByRole("button", { name: "Done" }).click();
+    await demo.locator('[data-settings-picker="hiddenTools"]').click();
+    assert.ok(await picker.getByRole("checkbox", { name: "missing/tool" }).isChecked());
+    assert.ok(await picker.getByRole("checkbox", { name: "write" }).isDisabled());
+    await filter.fill("files read");
+    assert.equal(await picker.getByRole("checkbox").count(), 1);
+    await picker.getByRole("checkbox", { name: "read" }).click();
+    await filter.fill("");
+    const preview = demo.waitForRequest(req => req.url().endsWith("/api/config") &&
+      req.postDataJSON().draft?.hiddenTools?.includes("shell/run"));
+    await picker.getByRole("checkbox", { name: "run" }).click();
+    assert.deepEqual((await preview).postDataJSON().draft, {
+      utilityModel: { provider: "codex", model: "model-0" },
+      hiddenModels: ["claudecode/model-5"], hiddenTools: ["missing/tool", "files/read", "shell/run"],
+    });
+    await demo.screenshot({ path: join(output, "settings-tools.png") });
     await demo.keyboard.press("Escape");
     await picker.waitFor({ state: "detached" });
   } finally {
@@ -1183,9 +1243,16 @@ try {
     await touch.screenshot({ path: join(output, "mobile-choices.png") });
     await touch.keyboard.press("Escape");
     await touch.waitForSelector(".choice-menu", { state: "detached" });
-    const mobileEffort = touch.locator('[data-setting-id="defaultModel"] select');
+    const mobileModel = touch.locator('[data-setting-id="defaultModel"]');
+    await mobileModel.locator("[data-settings-picker]").tap();
+    const modelChoices = touch.locator(".settings-choices");
+    assert.equal(await modelChoices.locator(".mp-row").count(), 1);
+    await touch.waitForTimeout(300);
+    await touch.screenshot({ path: join(output, "mobile-model-choices.png") });
+    await modelChoices.locator(".mi").tap();
+    const mobileEffort = mobileModel.getByLabel("Effort");
     await mobileEffort.tap();
-    await touch.locator(".choice-menu").getByRole("option", { name: / · high · Fast$/ }).tap();
+    await touch.locator(".choice-menu").getByRole("option", { name: "High", exact: true }).tap();
     const mobileBar = touch.locator(".settings-save-bar");
     await mobileBar.waitFor();
     assert.equal(await mobileBar.getByRole("status").innerText(), "1 unsaved change");
@@ -1202,7 +1269,8 @@ try {
     await mobileBar.getByRole("button", { name: "Discard" }).tap();
     await mobileBar.waitFor({ state: "detached" });
     assert.equal(await scroll.evaluate(el => el.scrollTop), beforeDiscard);
-    assert.equal(JSON.parse(await mobileEffort.inputValue()).effort, "medium");
+    assert.equal(JSON.parse(await mobileEffort.inputValue()), "medium");
+    assert.equal(await mobileModel.getByRole("checkbox", { name: "Fast" }).isChecked(), true);
   } finally {
     await phone.close();
   }
@@ -1313,19 +1381,26 @@ try {
   await page.waitForSelector(".settings-save-bar");
   assert.equal(await page.locator(".settings-save-bar [role=status]").innerText(), "1 unsaved change");
   assert.deepEqual(await formLayout(), cleanLayout);
-  const effort = page.locator('[data-setting-id="defaultModel"] select');
+  const modelField = page.locator('[data-setting-id="defaultModel"]');
+  const effort = modelField.getByLabel("Effort");
   await effort.press("Enter");
-  await page.locator(".choice-menu").getByRole("option", { name: / · high · Fast$/ }).click();
+  await page.locator(".choice-menu").getByRole("option", { name: "High", exact: true }).click();
+  const fast = modelField.getByRole("checkbox", { name: "Fast" });
+  await fast.uncheck();
+  await fast.check();
   await page.waitForSelector(".settings-save-bar");
   assert.equal(await page.locator(".settings-save-bar [role=status]").innerText(), "2 unsaved changes");
   await shot("unsaved");
   assert.equal(await page.locator('[data-settings-clear],[data-settings-field-clear]').count(), 0);
   assert.deepEqual(await formLayout(), cleanLayout);
+  const save = page.waitForRequest(req => req.url().endsWith("/api/config") && req.postDataJSON().method === "patch");
   await click('[data-settings-op="save"]');
+  assert.deepEqual((await save).postDataJSON().patch.defaultModel,
+    { provider: "windline-test-inference", model: "project-inspector", effort: "high", fast: true });
   await page.waitForSelector('[data-settings-op="save"]', { state: "hidden" });
   assert.deepEqual(await formLayout(), cleanLayout);
-  assert.equal(JSON.parse(await effort.inputValue()).effort, "high");
-  assert.equal(JSON.parse(await effort.inputValue()).fast, true);
+  assert.equal(JSON.parse(await effort.inputValue()), "high");
+  assert.equal(await fast.isChecked(), true);
   assert.equal(JSON.parse(await page.locator('[data-settings-input="queueMode"]').inputValue()), "interrupt");
   await page.goBack();
   await page.goBack();

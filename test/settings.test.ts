@@ -4,6 +4,53 @@ import { createContext, runInContext } from "node:vm";
 import type { PluginContext } from "@windline/sdk";
 import { config } from "../src/config";
 
+const pickerSource = readFileSync(new URL("../web/settings-picker.js", import.meta.url), "utf8");
+
+test("model controls preserve only supported tuning when changing models and pass through opaque IDs", () => {
+  const sandbox = createContext({});
+  runInContext(pickerSource, sandbox);
+  const run = (source: string) => runInContext(source, sandbox);
+  run(`
+    const current = { provider: "a", model: "same", effort: "high", fast: true };
+    const choice = { value: { provider: "b", model: "same" }, efforts: ["high"] };
+  `);
+  expect(run("settingsModelMatches(choice, current)")).toBe(false);
+  expect(run("settingsModelMatches(choice, { ...current, provider: 'b' })")).toBe(true);
+  expect(run("settingsPickModel(choice, current)")).toEqual({ provider: "b", model: "same", effort: "high" });
+  expect(run("settingsPickModel({ ...choice, efforts: [], supportsFast: true }, current)"))
+    .toEqual({ provider: "b", model: "same", fast: true });
+  expect(run("settingsPickModel({ value: 'id/with/slashes' }, current)")).toBe("id/with/slashes");
+  expect(run("choice.value")).toEqual({ provider: "b", model: "same" });
+});
+
+test("picker fields respect read-only status, unavailable values and static array choices", () => {
+  const sandbox = createContext({
+    pluginBrands: new Map(),
+    icon: () => "",
+    markFor: () => "",
+    effortName: (s: string) => s,
+    titleCase: (s: string) => s,
+  });
+  const run = (code: string) => runInContext(code, sandbox);
+  run(pickerSource);
+  run(readFileSync(new URL("../web/settings.js", import.meta.url), "utf8"));
+  run(`
+    const item = { provider: "demo", model: "fast" };
+    const option = { value: item, label: "<Example>", efforts: ["high"], supportsFast: true };
+    const context = { provider: "demo", key: "primary", disabled: true, options: [option] };
+  `);
+  const readOnly = run('settingsPickerField("model", { ...item, effort: "low" }, context, "field")');
+  expect(readOnly).toContain("&lt;Example&gt;");
+  expect(readOnly).toContain("Unavailable · low");
+  for (const tag of ["button", "select", "input"]) expect(readOnly).toMatch(new RegExp(`<${tag}[^>]* disabled>`));
+  expect(run('settingsPickerField("model", { ...item, model: "<gone>" }, context, "field")'))
+    .toContain("Unavailable · demo/&lt;gone&gt;");
+  expect(run('settingsFieldOptions({}, { control: "multiselect" }, { items: { enum: ["x", "y"] } })'))
+    .toEqual([{ value: "x", label: "x" }, { value: "y", label: "y" }]);
+  expect(run('settingsFieldOptions({ options: { ids: [] } }, { control: "tools", options: "ids" }, { items: { enum: ["x"] } })'))
+    .toEqual([]);
+});
+
 function contextFor() {
   const calls: unknown[][] = [];
   const handle = {
@@ -115,6 +162,7 @@ test("schema settings render safely and retain provider controls", async () => {
       return description;
     },
   });
+  runInContext(pickerSource, sandbox);
   runInContext(readFileSync(new URL("../web/settings.js", import.meta.url), "utf8"), sandbox);
   await runInContext("Settings.init()", sandbox);
   const record = runInContext('settingsRecords.get("windline-agent")', sandbox);
