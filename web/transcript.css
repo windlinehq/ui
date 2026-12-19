@@ -185,3 +185,5 @@
   color: var(--muted);
   font-size: 13px;
 }
+/* Freshly streamed text, wrapped for a moment while it fades in (stream.js). */
+wl-tail { display: inline; }

@@ -557,7 +557,7 @@ function workHtml(t, key) {
   const renderStep = j => step(steps[j], key + ":" + j, steps[j].running || thinking(j), j);
   return Transcript.workRows(steps).map(({ start, end, label, running, failed }) => {
     if (steps[start].kind === "commentary") {
-      return `<li class="work-text prose" data-k="text:${start}">${Transcript.markdown(steps[start].label)}</li>`;
+      return `<li class="work-text prose" data-k="text:${start}" data-fx="rise">${Transcript.markdown(steps[start].label)}</li>`;
     }
     if (!label) return renderStep(start);
     const groupKey = key + ":group:" + start;
@@ -1609,7 +1609,7 @@ function scheduleStreamTurn(s, turnIndex) {
     if (!prose) { rerenderSession(job.s); return; }
     const sc = $("#scroll");
     const stick = sc ? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 48 : false;
-    Motion.patchRegion(prose, blocks(turn), { animate: false, flip: false });
+    StreamFx.patch(prose, blocks(turn));
     window.WindlineThemeEffects?.pulseThemeEffect();
     if (state.viewer.open) WindlineViewer.markLinks(state.viewer.active, prose);
     if (sc && stick && state.settings.autoScroll) sc.scrollTop = sc.scrollHeight;

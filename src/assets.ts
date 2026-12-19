@@ -10,6 +10,7 @@ const scripts = [
   "icons",
   "logos",
   "motion",
+  "stream",
   "theme-effects",
   "themes",
   "settings-picker",
