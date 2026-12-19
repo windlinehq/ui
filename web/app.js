@@ -442,7 +442,7 @@ function replyUsage(usage) {
     `<span>${tokenCount.format(value)} ${label}</span>`).join("")}</div>`;
 }
 
-function turnSig(s, t, i, isLast, usage) {
+function turnSig(s, t, i, isLast, usage, interrupted) {
   if (t.live || t.queued) return "";
   const key = s.id + ":" + encodeURIComponent(t.messageId);
   const workMode = !state.settings.hideWork ? "inline" : state.openTraces.get(key) ? "open" : "closed";
@@ -456,7 +456,7 @@ function turnSig(s, t, i, isLast, usage) {
   }
   const ref = t.model || s.model;
   const retryable = (t.stopped || t.failed) && !s.archived && canChange(s) && isLast ? 1 : 0;
-  return ` data-sig="${s.id}|${i}|${t.at}|${isLast}|${t.blocks.length}|${t.steps?.length || 0}|${workMode}|${openSteps}|${s.archived ? 1 : 0}|${retryable}|${canChange(s)}|${esc(ref[0])}/${esc(ref[1])}|${state.settings.timeFormat}|${usage}|${esc(kidSig(s, i))}|${esc(t.lastMessageId)}|${t.live}|${!!t.failed}|${!!t.stopped}|${t.files ? t.files.map((f) => WindlineAttach._blobs.has(f.blobId) ? 1 : 0).join("") : ""}"`;
+  return ` data-sig="${s.id}|${i}|${t.at}|${isLast}|${interrupted}|${t.blocks.length}|${t.steps?.length || 0}|${workMode}|${openSteps}|${s.archived ? 1 : 0}|${retryable}|${canChange(s)}|${esc(ref[0])}/${esc(ref[1])}|${state.settings.timeFormat}|${usage}|${esc(kidSig(s, i))}|${esc(t.lastMessageId)}|${t.live}|${!!t.failed}|${!!t.stopped}|${t.files ? t.files.map((f) => WindlineAttach._blobs.has(f.blobId) ? 1 : 0).join("") : ""}"`;
 }
 
 function turnHtml(s, t, i, isLast = false) {
@@ -465,7 +465,9 @@ function turnHtml(s, t, i, isLast = false) {
   const streaming = t.live;
   const done = !t.live && !t.queued;
   const usage = done && state.settings.showTokenUsage && t.usage ? t.usage : null;
-  return `<article class="turn" data-turn="${i}" data-k="t:${esc(t.messageId)}" data-fx="rise"${turnSig(s, t, i, isLast, usage ? esc(JSON.stringify(usage)) : "")}>
+  const interrupted = !!(t.stopped && state.turns[s.id]?.[i + 1]?.job);
+  const compact = interrupted && !t.blocks.length && !t.replyFiles?.length && !t.failed;
+  return `<article class="turn${t.job ? " job-turn" : ""}${compact ? " interrupted" : ""}" data-turn="${i}" data-k="t:${esc(t.messageId)}" data-fx="rise"${turnSig(s, t, i, isLast, usage ? esc(JSON.stringify(usage)) : "", interrupted)}>
     ${t.job ? jobRow(t.job) : `
     ${WindlineAttach.messageHtml(t.files, s.id, i)}${t.prompt ? `<div class="prompt">${esc(t.prompt)}</div>` : ""}
     <div class="prompt-meta"><time>${clock(t.at)}</time>
@@ -479,11 +481,12 @@ function turnHtml(s, t, i, isLast = false) {
       ${t.blocks.length ? `<div class="prose" data-k="prose" data-fx="rise" ${streaming ? 'aria-busy="true"' : ""}>${blocks(t)}</div>` : ""}
       ${WindlineAttach.replyHtml(t.replyFiles, s.id, i)}
       ${t.failed ? `<p class="notice" data-k="failed" data-fx="rise">${icon("circle-alert")}${esc(t.failed)}</p>` : ""}
-      ${t.stopped ? `<p class="notice" data-k="stopped" data-fx="rise" style="color:var(--muted)">${icon("square")}Stopped</p>` : ""}
+      ${t.stopped && !t.job && !interrupted ? `<p class="notice" data-k="stopped" data-fx="rise" style="color:var(--muted)">${icon("square")}Stopped</p>` : ""}
       ${!t.job && (t.stopped || t.failed) && !s.archived && canChange(s) && isLast ? `<button class="btn retry" data-act="retry" data-turn="${i}">Try again</button>` : ""}
       ${done ? `<div class="reply-meta" data-k="meta" data-fx="rise">
         <span class="model-name">${markFor(ref, "sm")}<span class="nm">${esc(lbl.name)}</span>${lbl.via ? `<span class="sep">·</span><span class="via">${esc(lbl.via)}</span>` : ""}</span>
         <time>${clock(t.endAt || t.at)}</time>
+        ${t.job && t.stopped && !interrupted ? '<span class="job-stopped" data-k="stopped">Stopped</span>' : ""}
         ${t.blocks.some(b => b.p) ? `<button class="ibtn sm" data-act="copy" data-turn="${i}" aria-label="Copy reply" title="Copy">${icon("copy")}</button>` : ""}
         ${!s.archived && !isLast && canChange(s) ? `<button class="ibtn sm" data-act="rewind" data-turn="${i}" aria-label="Rewind to here" title="Rewind to here">${icon("history")}</button>` : ""}
         <button class="ibtn sm" data-act="fork" ${canChange(s) ? "" : "disabled"} data-turn="${i}" data-id="${s.id}" aria-label="Fork from here" title="Fork from here">${icon("git-fork")}</button>

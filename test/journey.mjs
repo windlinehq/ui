@@ -399,20 +399,47 @@ async function checkJobInterrupt() {
           parts: [{ type: "tool_call", name: "shell", callId: "check", input: { command: "echo done" } }] },
         { ...internal, id: "after", seq: prompt.seq + 5, runId: "resume", createdAt: at(31), parts: part(after) },
       ];
+      // An immediate interrupt, an interrupted tool run, then a final stop.
+      for (const [i, exit] of [0, 1, 0].entries()) {
+        const runId = "job-" + i;
+        const createdAt = at(32 + i * 10);
+        data.runs.push({ ...run, runId, messageId: runId, status: "cancelled", outcome: "cancelled",
+          createdAt, startedAt: createdAt, endedAt: at(42 + i * 10) });
+        data.messages.push({ ...internal, id: runId, runId, createdAt, seq: prompt.seq + data.messages.length,
+          role: "user", untrusted: true, parts: part(`Background shell job ${runId} finished (exit code ${exit}).`) });
+        if (i) data.messages.push({ ...internal, id: "call-" + i, runId, createdAt, seq: prompt.seq + data.messages.length,
+          parts: [{ type: "tool_call", name: "shell", callId: runId, input: { command: "echo checking" } }] });
+      }
       await route.fulfill({ response, json: data });
     });
     await demo.goto(page.url());
-    const row = demo.locator(".job-event");
+    const row = demo.locator(".job-event").first();
     await row.getByText("Shell job finished").waitFor();
     await demo.getByText("Worked for 15s").waitFor();
     await demo.getByText("Worked for 1s", { exact: true }).waitFor();
-    assert.equal(await demo.locator(".trace-sum").count(), 2);
-    assert.equal(await demo.locator(".job-event + .reply .trace-sum").count(), 1);
+    assert.equal(await demo.locator(".trace-sum").count(), 4);
+    assert.equal(await demo.locator(".job-event + .reply .trace-sum").count(), 3);
+    assert.equal(await demo.getByText("Stopped", { exact: true }).count(), 1);
+    assert.ok(await demo.locator(".turn:last-child .reply-meta").getByText("Stopped").isVisible());
+    const interrupted = demo.locator(".job-turn.interrupted");
+    assert.equal(await interrupted.count(), 2);
+    assert.equal(await interrupted.locator(".reply-meta:visible").count(), 0);
+    assert.ok(await interrupted.last().getByText("Shell job failed").isVisible());
     assert.equal(await demo.getByRole("button", { name: "Edit and resend" }).count(), 1);
     assert.equal(await row.locator(".job-exit").textContent(), "exit 0");
     assert.ok(await row.locator("code").isHidden());
     await demo.waitForTimeout(400);
     await demo.screenshot({ path: join(output, "job-interrupt.png") });
+    const heights = await interrupted.evaluateAll(rows => rows.map(el => el.offsetHeight));
+    assert.ok(heights[0] <= 36 && heights[1] <= 68, "Interrupted job rows should fit their content");
+    const emptyJob = interrupted.first();
+    await emptyJob.locator("summary").click();
+    assert.ok(await emptyJob.getByRole("button", { name: "Fork from here" }).isVisible());
+    await emptyJob.locator("summary").click();
+    const work = interrupted.last();
+    await work.locator(".trace-sum").click();
+    await work.getByRole("button", { name: "Rewind to here" }).waitFor();
+    await work.locator(".trace-sum").click();
     await row.locator("summary").press("Enter");
     await row.getByRole("button", { name: "Copy job ID" }).click();
     assert.equal(await demo.evaluate(() => window.copiedText), id);

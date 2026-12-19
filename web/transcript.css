@@ -44,7 +44,13 @@
 .prose :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
 .prose th { color: var(--muted); font-weight: 550; }
 .prose hr { height: 1px; margin: 16px 0; border: 0; background: var(--line); }
-.job-event { margin: 12px 0; color: var(--muted); font-size: 13px; }
+.turn + .job-turn { margin-top: 14px; }
+.job-turn > .reply { margin-top: 0; }
+.job-turn .trace:has(+ .reply-meta), .interrupted .trace { margin-bottom: 0; }
+.job-stopped { color: var(--muted); margin-right: 4px; }
+/* Keep the run actions available in either disclosure when there is no reply. */
+.interrupted > .job-event:not([open]) + .reply:not(:has(.steps, .inline-work)) > .reply-meta { display: none; }
+.job-event { color: var(--muted); font-size: 13px; }
 .job-event summary {
   display: flex; align-items: center; gap: 8px; min-height: 32px;
   list-style: none; cursor: pointer; border-radius: var(--r-small);
