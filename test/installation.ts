@@ -150,10 +150,9 @@ function writeConfig(home: string, workspace: string, port: number, network: Tes
     ...(network.host ? [`host = ${JSON.stringify(network.host)}`] : []),
     ...(network.hostnames ? [`hostnames = ${JSON.stringify(network.hostnames)}`] : []),
     ...(network.tls ? [`tls = { certFile = ${JSON.stringify(network.tls.certFile)}, keyFile = ${JSON.stringify(network.tls.keyFile)} }`] : []),
-    `fileRoots = [${JSON.stringify(workspace)}]`,
+    `projectRoots = [${JSON.stringify(workspace)}]`,
     "",
     "[windline-agent]",
-    `allowedWorkspaceRoots = [${JSON.stringify(workspace)}]`,
     ...(codex ? [
       `allowUnmediatedNativeTools = ${codex.native}`,
       "[windline-codex]", `codexPath = ${JSON.stringify(codex.path)}`, `allowNativeTools = ${codex.native}`,
@@ -282,7 +281,7 @@ async function exerciseUiScopes(fixture: Installation): Promise<void> {
   const uiModule = (await import(uiPluginEntry)) as { fixtureContext?: PluginContext };
   const context = uiModule.fixtureContext;
   if (!context) throw new Error("windline-ui did not expose its started fixture context.");
-  assert.deepEqual(context.config.fileRoots, [join(fixture.home, "workspace")]);
+  assert.deepEqual(context.config.projectRoots, [join(fixture.home, "workspace")]);
   assert.equal(context.config.port, Number(new URL(fixture.url).port));
 
   const info = (await context.scopes.call("auth@1", "localauth", "describe")) as AuthProviderInfo;

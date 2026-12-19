@@ -33,7 +33,7 @@ windline user create asher
 
 Find your Core user ID in the sidebar account menu or run `windline user list` in the same Windline home. Use `windline user info asher` to check the login attachments for an ID. The ID may differ from your sign-in name.
 
-For a trusted local operator, replace `asher` below with that ID. Codex requires native tools. Some actions can run without an Agent prompt. Review the workspace roots first and keep the default read-only Codex sandbox unless you need writes.
+For a trusted local operator, replace `asher` below with that ID. Codex requires native tools. Some actions can run without an Agent prompt. Keep the default read-only Codex sandbox unless you need writes.
 
 ```sh
 windline plugin ui setup asher windline-codex --native-tools --settings --browse
@@ -46,8 +46,8 @@ The setup command grants project management, session creation, model discovery a
 - `--native-tools` grants `inference.native_tools.use`. Both operator configuration switches above are also required.
 - `--settings` grants read and write access to shared Agent and selected provider settings. Changes can affect other users.
 - `--context-settings` separately grants read and write access to the installed Windline Context plugin. This includes the shared persona, instruction patterns and compaction threshold. Grant it only to trusted operators. Agent also needs `context.prompt.read` on its service account as described in the Context setup instructions.
-- `--browse` allows listing directory names within `projectRoots`, falling back to `fileRoots` and then the server account’s home directory. Set narrow roots on shared systems. Manual path entry works without this grant.
-- `--files` independently grants the file viewer access inside configured file roots. Omit it to keep disk reads disabled for a new account.
+- `--browse` allows listing directory names within `projectRoots`, falling back to the server account’s home directory. Set narrow roots on shared systems. Manual path entry works without this grant.
+- `--files` independently grants the file viewer access to supported files anywhere the server account can read. Omit it to keep disk reads disabled for a new account.
 
 For a new sign-in, run `windline plugin localauth user attach asher alice` and enter a password at the hidden prompts. This links the username `alice` to Core user `asher`. Check `windline plugin codex status` and use `windline plugin codex login` if needed. The plugin has its own Codex home.
 
@@ -109,7 +109,7 @@ With Windline Files installed and `attach` available to the model, ask for a fil
 
 In **Settings → Files**, **Maximum attachment size** controls the per-file limit for `attach`. It defaults to 20 MiB and can go up to the 50 MiB batch limit. Composer uploads have a separate limit.
 
-Agent keeps a copy with the session. Downloads work without `ui.files.read` or `fileRoots` and survive changes to the workspace. A workspace link still opens the current file on disk.
+Agent keeps a copy with the session. Downloads work without `ui.files.read` and survive changes to the workspace. A workspace link still opens the current file on disk.
 
 ### Project browser and file viewer
 
@@ -117,19 +117,12 @@ Agent keeps a copy with the session. Downloads work without `ui.files.read` or `
 [windline-ui]
 port = 7418
 projectRoots = ["/srv/windline/workspaces"]
-fileRoots = ["/srv/windline/workspaces"]
-restrictFilesToWorkspace = true
 allowHardlinkedFiles = false
-
-[windline-agent]
-allowedWorkspaceRoots = ["/srv/windline/workspaces"]
 ```
 
-Each `fileRoots` directory includes all its subdirectories. Empty or missing roots disable disk previews. By default, the session’s project workspace must be inside a configured root, and the file must be inside that workspace.
+The project folder is the starting directory for relative paths. Absolute paths and parent paths work anywhere on the host. Grant `ui.files.read` only to people trusted to read the server account’s files, including configuration and secrets. The folder picker’s `projectRoots` setting only controls browsing. Hardlinked files require `allowHardlinkedFiles = true`.
 
-Set `restrictFilesToWorkspace = false` to allow a file anywhere under any configured root, even if the project is elsewhere. Use an absolute path for a file outside the project. Relative paths still start at the project workspace. This setting applies to all users with `ui.files.read` and access to a session. Choose narrow roots that exclude secrets. Restart the service after changing the configuration.
-
-The viewer blocks files with multiple hard links by default. Set `allowHardlinkedFiles = true` to preview them, including dependencies linked to Bun’s cache. The requested path must still be within the allowed folders, but other names for the same file can be outside those folders. Only enable this if you trust everyone who can create hard links in the allowed folders.
+When upgrading, remove `fileRoots` and `restrictFilesToWorkspace` from the UI configuration and `allowedWorkspaceRoots` from Agent. Review existing preview grants before restarting.
 
 On Linux with procfs, the viewer accepts regular files up to 1 MiB (UTF-8 text or PNG, JPEG, GIF, WebP and SVG images). The server checks the resolved path and the opened descriptor. Disk access is independent of the model’s tool permissions. The viewer shows transcript diffs even when disk reads are disabled. Disk contents reflect the current checkout, which can differ from the historical diff.
 

@@ -99,10 +99,11 @@ test("Core, localauth, UI and Agent exchange delegated messages, files and setti
     expect(await blocked.json()).toEqual({
       error: "This file has multiple hard links. Open a standalone copy to preview it.",
     });
-    for (const path of [join(workspaceDir, "missing.md"), "../config.toml", "../missing.md"]) {
+    expect(await call("file", { sessionId, path: "../config.toml" })).toMatchObject({ text: expect.stringContaining("[windline-ui]") });
+    for (const path of [join(workspaceDir, "missing.md"), "../missing.md"]) {
       const result = await post("file", { sessionId, path });
       expect(result.status).toBe(400);
-      expect(await result.json()).toEqual({ error: "File not found in the allowed folders. Check the path in the link." });
+      expect(await result.json()).toEqual({ error: "File not found. Check the path in the link." });
     }
     expect(
       (await post("sendMessage", { sessionId, triggerContext: {}, parts: [{ type: "text", text: "bypass" }] }))

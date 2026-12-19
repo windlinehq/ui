@@ -6,8 +6,8 @@ Grant local project and chat access to an existing Core account.
 --native-tools  Allow the user and Agent to use native provider tools. Requires separate config opt-ins.
 --settings      Manage shared Agent and selected provider settings.
 --context-settings  Manage shared Windline Context instructions and budgets.
---browse        List folder names under project roots, file roots or the server home.
---files         Read files within configured UI roots.`;
+--browse        List folder names under project roots or the server home.
+--files         Preview supported files readable by the server account across the host.`;
 
 // Core invokes this entry point with the operator's token. Never expose it via HTTP.
 export function setup({ args, context, token }: PluginRunInvocation): number {

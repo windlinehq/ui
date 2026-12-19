@@ -245,13 +245,11 @@ export async function dispatch(
       const s = await getState(sessionId);
       const p = await call("getProject", s.session.projectId, auth);
       if (!p) throw new ClientError("Project unavailable.");
-      const roots = (ctx.config.fileRoots ?? []) as string[];
-      return readPreview(roots, p.workspaceDir, path, {
-        restrictFilesToWorkspace: ctx.config.restrictFilesToWorkspace !== false,
+      return readPreview(p.workspaceDir, path, {
         allowHardlinkedFiles: ctx.config.allowHardlinkedFiles === true,
       }).catch((error) => {
         if (error instanceof PreviewPathError)
-          throw new ClientError("File not found in the allowed folders. Check the path in the link.");
+          throw new ClientError("File not found. Check the path in the link.");
         if (error instanceof PreviewFileError) throw new ClientError(error.message);
         throw new ClientError("Cannot read this file. Check the server’s file access and preview settings.");
       });

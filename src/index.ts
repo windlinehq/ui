@@ -57,7 +57,7 @@ async function start(ctx: PluginContext) {
       return error("Request too large.", 413);
     if (op === "listProjectDirectories") {
       const can = (permission: string) => ctx.permissions.check({ permission, token: identity.token }).allowed;
-      const roots = (ctx.config.projectRoots ?? ctx.config.fileRoots) as string[] | undefined;
+      const roots = ctx.config.projectRoots as string[] | undefined;
       if (!can("agent.projects.write") || !can("ui.projects.browse"))
         return error("Folder browsing needs ui.projects.browse and project write access. You can still enter a path.", 403);
       return Response.json(await listProjectDirectories(await req.json(), roots ?? [homedir()]), {
@@ -125,8 +125,10 @@ async function start(ctx: PluginContext) {
           else if (cause instanceof DirectoryError) res = error(cause.message, 400);
           else if (cause instanceof Error && /permission|not allowed|denied|not authorized/i.test(cause.message))
             res = error("You don’t have permission for this action.", 403);
+          else if (cause instanceof Error && /^(Move or delete all sessions|Wait for all sessions|A busy session)/.test(cause.message))
+            res = error(cause.message, 409);
           else if (cause instanceof Error && /workspace directory/i.test(cause.message))
-            res = error("Use an absolute workspace path within the allowed roots.", 400);
+            res = error("Use an absolute workspace path.", 400);
           else res = error("Windline couldn’t complete the request. Refresh to check the result.", 502);
         }
         if (res.status >= 500) {
