@@ -818,6 +818,9 @@ async function checkModelCatalog() {
       if (!data.options) return route.fulfill({ response });
       data.options.modelRefs = models.map(({ provider, id, label, efforts, supportsFast }) =>
         ({ value: { provider, model: id }, label, efforts, supportsFast }));
+      // Older Core versions omitted tuning metadata even for models that support it.
+      delete data.options.modelRefs[0].efforts;
+      delete data.options.modelRefs[0].supportsFast;
       data.options.modelKeys = models.map(({ provider, id, label }) => ({ provider, value: provider + "/" + id, label }));
       data.options.toolNames = [
         { provider: "files", label: "read", value: "files/read" },
@@ -848,7 +851,9 @@ async function checkModelCatalog() {
     await filter.fill("codex atlas");
     await filter.press("ArrowDown");
     await demo.keyboard.press("Enter");
-    await demo.locator('[data-setting-id="utilityModel"] .settings-tuning').waitFor();
+    const tuning = demo.locator('[data-setting-id="utilityModel"] .settings-tuning');
+    await tuning.waitFor();
+    assert.deepEqual(await tuning.locator("option").allTextContents(), ["Default", "Low", "Medium", "High", "Extra high"]);
     await demo.locator('[data-settings-picker="hiddenModels"]').click();
     await filter.fill("nova lite");
     await picker.getByRole("checkbox", { name: "Nova Lite" }).click();

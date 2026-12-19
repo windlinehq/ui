@@ -23,6 +23,34 @@ test("model controls preserve only supported tuning when changing models and pas
   expect(run("choice.value")).toEqual({ provider: "b", model: "same" });
 });
 
+test("missing tuning metadata falls back to the same provider and model without overriding draft restrictions", () => {
+  const sandbox = createContext({
+    model: ([provider, id]: string[]) => provider === "demo" && id === "one"
+      ? { efforts: ["High", "Xhigh"], fast: true } : undefined,
+    effortName: (value: string) => value,
+    titleCase: (value: string) => value,
+  });
+  const run = (code: string) => runInContext(code, sandbox);
+  run(pickerSource);
+  run(readFileSync(new URL("../web/settings.js", import.meta.url), "utf8"));
+  run(`
+    const value = { provider: "demo", model: "one" };
+    const current = { ...value, effort: "high", fast: true };
+    const restricted = { value, efforts: [], supportsFast: false };
+  `);
+  expect(run("settingsPickModel({ value }, current)")).toEqual(run("current"));
+  expect(run("settingsPickModel(restricted, current)")).toEqual(run("value"));
+  expect(run("settingsPickModel({ value: { ...value, provider: 'other' } }, current)"))
+    .toEqual({ provider: "other", model: "one" });
+  const tuning = run("settingsModelTuning(current, { value }, {}, 'field')");
+  expect(tuning).toContain("xhigh");
+  expect(tuning).not.toContain("Unavailable");
+  expect(run("settingsModelTuning(current, restricted, {}, 'field')")).toContain("Unavailable · high");
+  const unknown = run("settingsModelTuning({ ...current, model: 'new' }, { value: { ...value, model: 'new' } }, {}, 'field')");
+  expect(unknown).toContain("high");
+  expect(unknown).not.toContain("Unavailable");
+});
+
 test("picker fields respect read-only status, unavailable values and static array choices", () => {
   const sandbox = createContext({
     pluginBrands: new Map(),

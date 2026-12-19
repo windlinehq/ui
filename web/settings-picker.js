@@ -1,5 +1,4 @@
-// Config choices come from the current draft's description. The chat catalog
-// supplies artwork only, since its visibility and permissions can differ.
+// Only the current draft's description decides which models can be selected.
 function settingsIsModelRef(value) {
   return typeof value?.provider === "string" && typeof value.model === "string";
 }
@@ -9,11 +8,21 @@ function settingsModelMatches(option, value) {
   return option.value.provider === value?.provider && option.value.model === value?.model;
 }
 
+function settingsModelCapabilities(option) {
+  // Core 0.3.0 drops both fields. Only look up an already permitted model,
+  // and keep explicit draft restrictions, including [] and false.
+  if (option.efforts !== undefined || option.supportsFast !== undefined) return option;
+  const { provider, model: id } = option.value;
+  const known = model([provider, id]);
+  return { efforts: known?.efforts.map(level => level.toLowerCase()), supportsFast: known?.fast };
+}
+
 function settingsPickModel(option, current) {
   if (!settingsIsModelRef(option.value)) return option.value;
+  const { efforts, supportsFast } = settingsModelCapabilities(option);
   const next = { ...option.value };
-  if (option.efforts?.includes(current?.effort)) next.effort = current.effort;
-  if (option.supportsFast && typeof current?.fast === "boolean") next.fast = current.fast;
+  if (efforts?.includes(current?.effort)) next.effort = current.effort;
+  if (supportsFast && typeof current?.fast === "boolean") next.fast = current.fast;
   return next;
 }
 
@@ -27,7 +36,8 @@ function settingsChoiceName(value) {
 }
 
 function settingsModelTuning(ref, option, context, id) {
-  const levels = option.efforts || [], disabled = context.disabled ? "disabled" : "";
+  const { efforts, supportsFast } = settingsModelCapabilities(option);
+  const levels = efforts ?? (ref.effort ? [ref.effort] : []), disabled = context.disabled ? "disabled" : "";
   let controls = "";
   if (levels.length || ref.effort) {
     // An empty selection removes just the effort, restoring the provider default.
@@ -37,8 +47,8 @@ function settingsModelTuning(ref, option, context, id) {
     controls += `<label for="${id}-effort">Effort</label><select id="${id}-effort" ${settingsSchemaAttrs(context, ["effort"])} ${disabled}>
       <option value="" ${ref.effort ? "" : "selected"}>Default</option>${missing}${choices}</select>`;
   }
-  if (option.supportsFast || ref.fast) {
-    controls += `<label for="${id}-fast" title="Fast mode may increase usage">Fast${option.supportsFast ? "" : " (unavailable)"}</label>
+  if (supportsFast || ref.fast) {
+    controls += `<label for="${id}-fast" title="Fast mode may increase usage">Fast${supportsFast === false ? " (unavailable)" : ""}</label>
       <label class="switch"><input id="${id}-fast" type="checkbox" ${settingsSchemaAttrs(context, ["fast"])} ${ref.fast ? "checked" : ""} ${disabled}><span></span></label>`;
   }
   return controls ? `<div class="settings-tuning">${controls}</div>` : "";
