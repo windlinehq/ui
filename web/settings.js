@@ -560,6 +560,12 @@ function settingsHandleClick(event) {
     event.preventDefault(); event.stopPropagation();
     settingsOpenPicker(record, button.dataset.settingsPicker, button); return;
   }
+  if (button.dataset.settingsFast !== undefined) {
+    event.preventDefault(); event.stopPropagation();
+    const key = button.dataset.settingsFast, ref = settingsDraftValue(record, key);
+    if (settingsIsModelRef(ref)) settingsSetDraft(record, key, { ...ref, fast: !ref.fast });
+    return;
+  }
   if (button.hasAttribute("data-settings-refresh")) {
     event.preventDefault();
     if (Object.keys(record.draft).length && !window.confirm("Discard unsaved changes and reload the latest configuration?")) return;

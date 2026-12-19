@@ -2,6 +2,10 @@ function effortName(effort) {
   return effort === "Xhigh" ? "Extra high" : effort;
 }
 
+function modelFastButton(pressed, attrs = "") {
+  return `<button type="button" class="ibtn mp-fast" aria-label="Fast mode" title="Fast mode · May increase usage" aria-pressed="${!!pressed}" ${attrs}>${bolt()}</button>`;
+}
+
 // Both pickers use provider/model pairs scoped to the signed-in account.
 function modelFavorites() {
   const name = "modelFavorites:" + WindlineAuth.userId;
@@ -65,7 +69,7 @@ function modelPicker(trigger) {
     const hasFast = known && !!m.fast;
     const name = known ? `${markFor(current())}<span class="grow">${esc(m.name)}</span>` : "<span>Choose a model</span>";
     return `<div class="mp-tune-h">
-        ${hasFast ? `<button class="ibtn mp-fast" aria-label="Fast mode" title="Fast mode · May increase usage" aria-pressed="${fast()}">${bolt()}</button>` : "<span></span>"}
+        ${hasFast ? modelFastButton(fast()) : "<span></span>"}
         <div class="mp-head">
           ${efforts.length ? '<span class="mp-effort" aria-live="polite"></span>' : ""}
           <button class="mp-model" ${more ? `aria-label="Change model${known ? ": " + esc(m.name) : ""}"` : "disabled"}>${name}${more ? icon("chevron-right") : ""}</button>
@@ -78,7 +82,7 @@ function modelPicker(trigger) {
         <input type="range" min="0" max="${efforts.length - 1}" step="1" aria-label="Effort">
       </div>` : ""}`;
   }
-  const html = `<div class="mp-page mp-main" data-brand="${modelBrand(model(current()))}">${mainHtml()}</div>
+  const html = `<div class="mp-page mp-main mp-tuning" data-brand="${modelBrand(model(current()))}">${mainHtml()}</div>
   ${more ? `<div class="mp-page mp-all" hidden>
     <div class="mp-top">
       <button class="ibtn mp-back" aria-label="Back">${icon("chevron-left")}</button>

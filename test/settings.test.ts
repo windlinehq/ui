@@ -23,16 +23,25 @@ test("model controls preserve only supported tuning when changing models and pas
   expect(run("choice.value")).toEqual({ provider: "b", model: "same" });
 });
 
-test("missing tuning metadata falls back to the same provider and model without overriding draft restrictions", () => {
+function pickerContext() {
   const sandbox = createContext({
+    pluginBrands: new Map(),
+    icon: () => "",
+    markFor: () => "",
+    bolt: () => '<svg class="icon bolt"></svg>',
     model: ([provider, id]: string[]) => provider === "demo" && id === "one"
-      ? { efforts: ["High", "Xhigh"], fast: true } : undefined,
-    effortName: (value: string) => value,
+      ? { efforts: ["High", "Xhigh"], fast: true, logo: "claude" } : undefined,
     titleCase: (value: string) => value,
   });
   const run = (code: string) => runInContext(code, sandbox);
+  run(readFileSync(new URL("../web/model-picker.js", import.meta.url), "utf8"));
   run(pickerSource);
   run(readFileSync(new URL("../web/settings.js", import.meta.url), "utf8"));
+  return run;
+}
+
+test("missing tuning metadata falls back to the same provider and model without overriding draft restrictions", () => {
+  const run = pickerContext();
   run(`
     const value = { provider: "demo", model: "one" };
     const current = { ...value, effort: "high", fast: true };
@@ -43,6 +52,8 @@ test("missing tuning metadata falls back to the same provider and model without 
   expect(run("settingsPickModel({ value: { ...value, provider: 'other' } }, current)"))
     .toEqual({ provider: "other", model: "one" });
   const tuning = run("settingsModelTuning(current, { value }, {}, 'field')");
+  expect(tuning).toContain('data-brand="claude"');
+  expect(tuning).toContain('aria-pressed="true"');
   expect(tuning).toContain("xhigh");
   expect(tuning).not.toContain("Unavailable");
   expect(run("settingsModelTuning(current, restricted, {}, 'field')")).toContain("Unavailable · high");
@@ -52,16 +63,7 @@ test("missing tuning metadata falls back to the same provider and model without 
 });
 
 test("picker fields respect read-only status, unavailable values and static array choices", () => {
-  const sandbox = createContext({
-    pluginBrands: new Map(),
-    icon: () => "",
-    markFor: () => "",
-    effortName: (s: string) => s,
-    titleCase: (s: string) => s,
-  });
-  const run = (code: string) => runInContext(code, sandbox);
-  run(pickerSource);
-  run(readFileSync(new URL("../web/settings.js", import.meta.url), "utf8"));
+  const run = pickerContext();
   run(`
     const item = { provider: "demo", model: "fast" };
     const option = { value: item, label: "<Example>", efforts: ["high"], supportsFast: true };
@@ -70,7 +72,10 @@ test("picker fields respect read-only status, unavailable values and static arra
   const readOnly = run('settingsPickerField("model", { ...item, effort: "low" }, context, "field")');
   expect(readOnly).toContain("&lt;Example&gt;");
   expect(readOnly).toContain("Unavailable · low");
-  for (const tag of ["button", "select", "input"]) expect(readOnly).toMatch(new RegExp(`<${tag}[^>]* disabled>`));
+  expect(readOnly).toMatch(/<button[^>]*data-settings-picker[^>]* disabled>/);
+  expect(readOnly).toMatch(/<select[^>]* disabled>/);
+  expect(readOnly).toMatch(/<button[^>]*class="ibtn mp-fast"[^>]*aria-pressed="false"[^>]* disabled>/);
+  expect(readOnly).not.toContain('type="checkbox"');
   expect(run('settingsPickerField("model", { ...item, model: "<gone>" }, context, "field")'))
     .toContain("Unavailable · demo/&lt;gone&gt;");
   expect(run('settingsFieldOptions({}, { control: "multiselect" }, { items: { enum: ["x", "y"] } })'))

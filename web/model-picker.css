@@ -16,8 +16,8 @@
 .mp :focus-visible:not(input) { outline-offset: -2px; }
 .mp-page { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .mp-main { overflow-y: auto; overscroll-behavior: contain; }
-.mp .ibtn { width: 32px; height: 32px; color: var(--faint); }
-.mp .ibtn:hover { color: var(--text); }
+.mp .ibtn, .ibtn.mp-fast { width: 32px; height: 32px; color: var(--faint); }
+.mp .ibtn:hover, .ibtn.mp-fast:hover { color: var(--text); }
 .mp .ibtn .icon { width: 15px; height: 15px; }
 .mp .mp-note { color: var(--faint); font-size: 11.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
@@ -38,7 +38,7 @@
 .mp-model .mk.logo-pair { font-size: 13px; }
 .mp-model > .icon { width: 12px; height: 12px; color: var(--faint); }
 .mp-head:not(:has(.mp-effort)) .mp-model { font-size: 13px; font-weight: 550; color: var(--text); }
-.mp .mp-fast[aria-pressed=true] { color: var(--mp-label, var(--mp-accent)); background: color-mix(in srgb, var(--mp-label, var(--mp-accent)) 13%, transparent); }
+.ibtn.mp-fast[aria-pressed=true] { color: var(--mp-label, var(--mp-accent)); background: color-mix(in srgb, var(--mp-label, var(--mp-accent)) 13%, transparent); }
 .mp-fast .bolt { width: 15px; height: 15px; }
 :root:not([data-motion="reduce"]) .mp-fast[aria-pressed=true] .bolt { animation: fast-on .33s var(--ease-out); }
 @keyframes fast-on { 40% { transform: scale(1.24) rotate(12deg); } }
@@ -57,31 +57,31 @@
 .mp-slider.unset::before { opacity: 0; }
 
 /* Each lab's colour, client-side only. Anything unlisted keeps the blue. --mp-on is the notch colour over the fill. */
-.mp-main[data-brand] { --mp-on: rgb(255 255 255 / .6); }
-.mp-main[data-brand="claude"] { --mp-fill: #d97757; --mp-label: #d97757; }
+.mp-tuning[data-brand] { --mp-on: rgb(255 255 255 / .6); }
+.mp-tuning[data-brand="claude"] { --mp-fill: #d97757; --mp-label: #d97757; }
 /* Gemini runs round the G: red, yellow, green, blue, as bands with short blends between them. */
-.mp-main[data-brand="gemini"] {
+.mp-tuning[data-brand="gemini"] {
   --mp-fill: linear-gradient(90deg, #ff4b3e 0 14%, #ffc21a 30% 40%, #2fb85a 56% 66%, #4a8dff 82% 100%);
   --mp-label: #4285f4;
 }
 /* Darker brand colours are lifted for the bar; labels keep the brand value so they read on white. */
-.mp-main[data-brand="deepseek"] { --mp-fill: #6b86ff; --mp-label: #4d6bfe; }
-.mp-main[data-brand="qwen"] { --mp-fill: #7d79ff; --mp-label: #615ced; }
-.mp-main[data-brand="minimax"] { --mp-fill: #e2474b; --mp-label: #b4393c; }
-.mp-main[data-brand="meta"] { --mp-fill: #3b8eff; --mp-label: #1877f2; }
-.mp-main[data-brand="nvidia"] { --mp-fill: #76B900; --mp-label: #76B900; }
-.mp-main[data-brand="mistral"] { --mp-fill: #fa520f; --mp-label: #fa520f; }
-.mp-main:is([data-brand="grok"], [data-brand="moonshot"], [data-brand="zai"]) { --mp-fill: #111; --mp-label: var(--text); }
-.mp-main[data-brand="devin"] { --mp-fill: #a2a2a2; --mp-label: var(--muted); }
-.mp-main[data-brand="inkling"] { --mp-fill: #c8c8c8; --mp-label: var(--muted); --mp-on: rgb(0 0 0 / .3); }
+.mp-tuning[data-brand="deepseek"] { --mp-fill: #6b86ff; --mp-label: #4d6bfe; }
+.mp-tuning[data-brand="qwen"] { --mp-fill: #7d79ff; --mp-label: #615ced; }
+.mp-tuning[data-brand="minimax"] { --mp-fill: #e2474b; --mp-label: #b4393c; }
+.mp-tuning[data-brand="meta"] { --mp-fill: #3b8eff; --mp-label: #1877f2; }
+.mp-tuning[data-brand="nvidia"] { --mp-fill: #76B900; --mp-label: #76B900; }
+.mp-tuning[data-brand="mistral"] { --mp-fill: #fa520f; --mp-label: #fa520f; }
+.mp-tuning:is([data-brand="grok"], [data-brand="moonshot"], [data-brand="zai"]) { --mp-fill: #111; --mp-label: var(--text); }
+.mp-tuning[data-brand="devin"] { --mp-fill: #a2a2a2; --mp-label: var(--muted); }
+.mp-tuning[data-brand="inkling"] { --mp-fill: #c8c8c8; --mp-label: var(--muted); --mp-on: rgb(0 0 0 / .3); }
 /* Black would vanish on a dark track, so those labs turn white there. */
-:root[data-theme="dark"] .mp-main:is([data-brand="grok"], [data-brand="moonshot"], [data-brand="zai"]) { --mp-fill: #f2f2f2; --mp-on: rgb(0 0 0 / .3); }
-:root[data-theme="dark"] .mp-main[data-brand="inkling"] { --mp-fill: #a8a8a8; }
-:root[data-theme="dark"] .mp-main:is([data-brand="grok"], [data-brand="moonshot"], [data-brand="zai"]) .mp-knob {
+:root[data-theme="dark"] .mp-tuning:is([data-brand="grok"], [data-brand="moonshot"], [data-brand="zai"]) { --mp-fill: #f2f2f2; --mp-on: rgb(0 0 0 / .3); }
+:root[data-theme="dark"] .mp-tuning[data-brand="inkling"] { --mp-fill: #a8a8a8; }
+:root[data-theme="dark"] .mp-tuning:is([data-brand="grok"], [data-brand="moonshot"], [data-brand="zai"]) .mp-knob {
   box-shadow: 0 1px 4px rgb(0 0 0 / .4), 0 0 0 1px rgb(0 0 0 / .45);
 }
 /* Brand colours are tuned for white; lift them so the label reads on the dark menu. */
-:root[data-theme="dark"] .mp-main:is([data-brand="claude"], [data-brand="gemini"], [data-brand="deepseek"], [data-brand="qwen"],
+:root[data-theme="dark"] .mp-tuning:is([data-brand="claude"], [data-brand="gemini"], [data-brand="deepseek"], [data-brand="qwen"],
   [data-brand="minimax"], [data-brand="meta"], [data-brand="mistral"]) .mp-effort { color: color-mix(in srgb, var(--mp-label) 72%, #fff); }
 .mp-dots, .mp-slider input { position: absolute; inset: 2px; }
 .mp-dots { display: flex; align-items: center; justify-content: space-between; padding: 0 calc(var(--knob) / 2 - 2px); pointer-events: none; }
@@ -131,7 +131,7 @@
 .mp-m .mp-empty { padding: 18px 12px; }
 
 @media (pointer: coarse) {
-  .mp .ibtn { width: 38px; height: 38px; }
+  .mp .ibtn, .ibtn.mp-fast { width: 38px; height: 38px; }
   .mp-tune-h { grid-template-columns: 38px minmax(0, 1fr) 38px; }
   .mp .mp-row .mi { min-height: 42px; }
   .mp .mp-row .mp-star { width: 38px; height: 38px; }

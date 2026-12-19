@@ -1258,6 +1258,9 @@ try {
     const mobileEffort = mobileModel.getByLabel("Effort");
     await mobileEffort.tap();
     await touch.locator(".choice-menu").getByRole("option", { name: "High", exact: true }).tap();
+    const mobileFast = mobileModel.getByRole("button", { name: "Fast mode" });
+    await mobileFast.tap();
+    assert.equal(await mobileFast.getAttribute("aria-pressed"), "false");
     const mobileBar = touch.locator(".settings-save-bar");
     await mobileBar.waitFor();
     assert.equal(await mobileBar.getByRole("status").innerText(), "1 unsaved change");
@@ -1275,7 +1278,7 @@ try {
     await mobileBar.waitFor({ state: "detached" });
     assert.equal(await scroll.evaluate(el => el.scrollTop), beforeDiscard);
     assert.equal(JSON.parse(await mobileEffort.inputValue()), "medium");
-    assert.equal(await mobileModel.getByRole("checkbox", { name: "Fast" }).isChecked(), true);
+    assert.equal(await mobileFast.getAttribute("aria-pressed"), "true");
   } finally {
     await phone.close();
   }
@@ -1390,9 +1393,12 @@ try {
   const effort = modelField.getByLabel("Effort");
   await effort.press("Enter");
   await page.locator(".choice-menu").getByRole("option", { name: "High", exact: true }).click();
-  const fast = modelField.getByRole("checkbox", { name: "Fast" });
-  await fast.uncheck();
-  await fast.check();
+  const fast = modelField.getByRole("button", { name: "Fast mode" });
+  assert.equal(await fast.getAttribute("aria-pressed"), "true");
+  await fast.press("Space");
+  assert.equal(await fast.getAttribute("aria-pressed"), "false");
+  await fast.locator(".bolt").click();
+  assert.equal(await fast.getAttribute("aria-pressed"), "true");
   await page.waitForSelector(".settings-save-bar");
   assert.equal(await page.locator(".settings-save-bar [role=status]").innerText(), "2 unsaved changes");
   await shot("unsaved");
@@ -1405,7 +1411,7 @@ try {
   await page.waitForSelector('[data-settings-op="save"]', { state: "hidden" });
   assert.deepEqual(await formLayout(), cleanLayout);
   assert.equal(JSON.parse(await effort.inputValue()), "high");
-  assert.equal(await fast.isChecked(), true);
+  assert.equal(await fast.getAttribute("aria-pressed"), "true");
   assert.equal(JSON.parse(await page.locator('[data-settings-input="queueMode"]').inputValue()), "interrupt");
   await page.goBack();
   await page.goBack();

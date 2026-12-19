@@ -48,10 +48,12 @@ function settingsModelTuning(ref, option, context, id) {
       <option value="" ${ref.effort ? "" : "selected"}>Default</option>${missing}${choices}</select>`;
   }
   if (supportsFast || ref.fast) {
-    controls += `<label for="${id}-fast" title="Fast mode may increase usage">Fast${supportsFast === false ? " (unavailable)" : ""}</label>
-      <label class="switch"><input id="${id}-fast" type="checkbox" ${settingsSchemaAttrs(context, ["fast"])} ${ref.fast ? "checked" : ""} ${disabled}><span></span></label>`;
+    if (supportsFast === false) controls += '<span class="help">Fast unavailable</span>';
+    controls += modelFastButton(ref.fast, `id="${id}-fast" data-settings-fast="${settingsEscape(context.key)}" data-settings-provider="${settingsEscape(context.provider)}" ${disabled}`);
   }
-  return controls ? `<div class="settings-tuning">${controls}</div>` : "";
+  if (!controls) return "";
+  const brand = modelBrand(model([ref.provider, ref.model]));
+  return `<div class="settings-tuning mp-tuning" data-brand="${settingsEscape(brand)}">${controls}</div>`;
 }
 
 function settingsPickerField(kind, value, context, id) {
