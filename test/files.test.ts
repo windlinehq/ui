@@ -33,6 +33,35 @@ test.skipIf(process.platform !== "linux")(
   },
 );
 
+test.skipIf(process.platform !== "linux")("loose workspace scope still enforces recursive file roots", async () => {
+  const home = await mkdtemp(join(tmpdir(), "ui-roots-"));
+  try {
+    const root = join(home, "projects");
+    const work = join(root, "app");
+    const library = join(root, "shared", "src", "helpers");
+    const shared = join(library, "format.ts");
+    const other = join(home, "projects-other");
+    await mkdir(work, { recursive: true });
+    await mkdir(library, { recursive: true });
+    await mkdir(other);
+    await writeFile(shared, "shared");
+    await writeFile(join(other, "private"), "private");
+    await symlink(other, join(library, "escape"));
+
+    expect(await readPreview([root], library, "format.ts")).toEqual({ text: "shared" });
+    await expect(readPreview([root], work, shared)).rejects.toThrow("Outside workspace");
+    expect(await readPreview([root], work, shared, false)).toEqual({ text: "shared" });
+    expect(await readPreview([root], other, shared, false)).toEqual({ text: "shared" });
+    expect(await readPreview([work, library], work, shared, false)).toEqual({ text: "shared" });
+    for (const path of [join(other, "private"), "../../projects-other/private", join(library, "escape/private")])
+      await expect(readPreview([root], work, path, false)).rejects.toThrow("Outside permitted roots");
+    await expect(readPreview([], work, shared, false)).rejects.toThrow();
+    await expect(readPreview(["."], work, shared, false)).rejects.toThrow();
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 test.skipIf(process.platform !== "linux")("workspace images use only matching image types", async () => {
   const work = await mkdtemp(join(tmpdir(), "ui-images-"));
   try {

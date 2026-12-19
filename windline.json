@@ -39,7 +39,16 @@
       },
       "port": { "type": "integer", "minimum": 0, "maximum": 65535 },
       "projectRoots": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
-      "fileRoots": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      "fileRoots": {
+        "type": "array",
+        "description": "Absolute directories whose descendants may be previewed. Empty or unset disables disk previews.",
+        "items": { "type": "string", "minLength": 1 }
+      },
+      "restrictFilesToWorkspace": {
+        "type": "boolean",
+        "default": true,
+        "description": "Require previews to stay in the session's project workspace. Configured file roots always apply."
+      }
     },
     "additionalProperties": false
   }

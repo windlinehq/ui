@@ -21,13 +21,19 @@ function imageType(path: string, bytes: Buffer) {
 
 // Check the opened descriptor as well as the proposed path. A workspace
 // checkout may swap a parent directory for a symlink between those calls.
-export async function readPreview(roots: readonly string[], workspace: string, path: string) {
+export async function readPreview(
+  roots: readonly string[],
+  workspace: string,
+  path: string,
+  restrictFilesToWorkspace = true,
+) {
   if (process.platform !== "linux" || !roots.length || !isAbsolute(workspace)) throw new Error("Viewer disabled");
-  const base = await realpath(workspace);
-  if (!roots.some((root) => isAbsolute(root) && inside(resolve(root), base)))
-    throw new Error("Outside permitted roots");
+  const permitted = (target: string) => roots.some((root) => isAbsolute(root) && inside(resolve(root), target));
+  const base = restrictFilesToWorkspace ? await realpath(workspace) : workspace;
+  if (restrictFilesToWorkspace && !permitted(base)) throw new Error("Outside permitted roots");
   const file = await realpath(resolve(base, path));
-  if (!inside(base, file)) throw new Error("Outside workspace");
+  if (!permitted(file)) throw new Error("Outside permitted roots");
+  if (restrictFilesToWorkspace && !inside(base, file)) throw new Error("Outside workspace");
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await handle.stat();

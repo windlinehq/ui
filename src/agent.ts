@@ -245,7 +245,8 @@ export async function dispatch(
       const s = await getState(sessionId);
       const p = await call("getProject", s.session.projectId, auth);
       if (!p) throw new ClientError("Project unavailable.");
-      return readPreview((ctx.config.fileRoots ?? []) as string[], p.workspaceDir, path).catch(() => {
+      const roots = (ctx.config.fileRoots ?? []) as string[];
+      return readPreview(roots, p.workspaceDir, path, ctx.config.restrictFilesToWorkspace !== false).catch(() => {
         throw new ClientError("Cannot preview this file. Check workspace access, file size and format.");
       });
     }
