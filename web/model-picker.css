@@ -69,6 +69,7 @@
 .mp-main[data-brand="qwen"] { --mp-fill: #7d79ff; --mp-label: #615ced; }
 .mp-main[data-brand="minimax"] { --mp-fill: #e2474b; --mp-label: #b4393c; }
 .mp-main[data-brand="meta"] { --mp-fill: #3b8eff; --mp-label: #1877f2; }
+.mp-main[data-brand="nvidia"] { --mp-fill: #76B900; --mp-label: #76B900; }
 .mp-main[data-brand="mistral"] { --mp-fill: #fa520f; --mp-label: #fa520f; }
 .mp-main:is([data-brand="grok"], [data-brand="moonshot"], [data-brand="zai"]) { --mp-fill: #111; --mp-label: var(--text); }
 .mp-main[data-brand="devin"] { --mp-fill: #a2a2a2; --mp-label: var(--muted); }
