@@ -21,6 +21,10 @@ export interface TranscriptStep {
   diff?: string;
   detail?: string;
   exit?: number;
+  tool?: boolean;
+  running?: boolean;
+  failed?: boolean;
+  breakBefore?: boolean;
 }
 
 export type TranscriptAttachment = Extract<MessagePart, { type: "file" }> & {
@@ -86,8 +90,8 @@ interface MutableTurn extends TranscriptTurn {
   seq: number;
   stepByCallId: Map<string, MutableStep>;
   run?: RunRecord;
-  assistantText: string;
-  assistantBlockIndex?: number;
+  pendingText?: number;
+  breakBefore?: boolean;
 }
 
 const markdownParser = new MarkdownIt({
@@ -227,6 +231,8 @@ export function map(
   const workedMs = new Map<MutableTurn, number>();
   const filesByPath = new Map<string, TranscriptFile>();
   let current: MutableTurn | undefined;
+  const saved = { text: "", reasoning: "" };
+  const lastAssistant = new Map(orderedMessages.filter(m => m.role === "assistant").map(m => [m.runId, m]));
 
   const registerFile = (pathValue: unknown, diff?: string, produced = false): void => {
     const path = safePath(pathValue);
@@ -265,7 +271,6 @@ export function map(
       seq: message.seq,
       stepByCallId: new Map(),
       ...(run ? { run } : {}),
-      assistantText: "",
     };
     turns.push(turn);
     turnByMessageId.set(message.id, turn);
@@ -306,7 +311,7 @@ export function map(
         ...(input === undefined ? {} : { input }),
       };
       turn.stepByCallId.set(callId, step);
-      turn.steps.push(step);
+      addActivity(turn, step);
     } else {
       if (name) step.toolName = name;
       if (input !== undefined) step.input = input;
@@ -364,9 +369,8 @@ export function map(
     const job = jobCompletion(message);
     if (job) {
       turn.blocks.push({ job });
-      // Deltas for the resumed run start a new reply, even if they repeat earlier text.
-      turn.assistantText = "";
-      turn.assistantBlockIndex = undefined;
+      turn.pendingText = undefined;
+      turn.breakBefore = true;
       continue;
     }
 
@@ -374,14 +378,24 @@ export function map(
       turn.steps.push({ kind: "compaction", label: "Context compacted" });
     }
 
-    for (const part of message.parts) {
+    // Older agents stored the final answer first, followed by aggregated reasoning.
+    const parts = message.parts;
+    const legacy = (!live || live.runId !== message.runId) &&
+      lastAssistant.get(message.runId) === message && parts.length === 2 &&
+      parts[0].type === "text" && parts[1].type === "reasoning";
+    for (const part of legacy ? [parts[1], parts[0]] : parts) {
+      if (live && message.runId === live.runId && message.role === "assistant" &&
+          (part.type === "text" || part.type === "reasoning")) saved[part.type] += part.text;
       if (part.type === "text") {
+        if (message.role === "assistant") turn.pendingText ??= turn.blocks.length;
+        else {
+          turn.pendingText = undefined;
+          turn.breakBefore = true;
+        }
         turn.blocks.push({ p: part.text });
-        turn.assistantText += (turn.assistantText ? "\n\n" : "") + part.text;
-        turn.assistantBlockIndex = turn.blocks.length - 1;
         collectMarkdownReferences(part.text, registerFile);
       } else if (part.type === "reasoning") {
-        turn.steps.push({ kind: "think", label: "Reasoning", output: part.text });
+        addActivity(turn, { kind: "think", label: "Reasoning", output: part.text });
       } else if (part.type === "notice") {
         appendNotice(turn, part.level, part.text);
       } else if (part.type === "compaction") {
@@ -401,7 +415,10 @@ export function map(
         step.output = [command, output].filter(Boolean).join(command && output ? "\n\n" : "");
         step.resultSeen = true;
         if (part.cancelled) step.detail = "Cancelled";
-        else if (part.isError || part.errorCode) step.detail = part.errorCode ?? "Failed";
+        else if (part.isError || part.errorCode) {
+          step.detail = part.errorCode ?? "Failed";
+          step.failed = true;
+        }
         const exit = findExitCode(output);
         if (exit !== undefined) step.exit = exit;
         const diff = outputDiffSummary(output);
@@ -458,12 +475,11 @@ export function map(
         seq: Number.MAX_SAFE_INTEGER,
         ...(liveRun ? { run: liveRun } : {}),
         stepByCallId: new Map(),
-        assistantText: "",
       };
       turns.push(liveTurn);
       turnByRunId.set(live.runId, liveTurn);
     }
-    applyLiveDeltas(liveTurn, live.deltas, stepForCall, registerFile);
+    applyLiveDeltas(liveTurn, live.deltas, saved, stepForCall, registerFile);
     const terminalRun = liveTurn.run && liveTurn.run.status !== "queued" && liveTurn.run.status !== "running";
     liveTurn.live = !terminalRun && !live.deltas.some((delta) => delta.type === "finish");
     if (liveTurn.live && liveTurn.run?.status !== "queued") liveTurn.queued = false;
@@ -477,14 +493,15 @@ export function map(
         seq: _seq,
         stepByCallId: _stepsByCall,
         run: _run,
-        assistantText: _assistantText,
-        assistantBlockIndex: _assistantBlockIndex,
+        pendingText: _pendingText,
+        breakBefore: _breakBefore,
         steps,
         ...turn
       }) => ({
         ...turn,
         steps: steps.map(
-          ({ callId: _callId, input: _input, toolName: _toolName, resultSeen: _resultSeen, ...step }) => step,
+          ({ callId, input: _input, toolName: _toolName, resultSeen, ...step }) =>
+            callId === undefined ? step : { ...step, tool: true, running: !!turn.live && !resultSeen },
         ),
       }),
     ),
@@ -492,9 +509,52 @@ export function map(
   };
 }
 
+/** Keep indices into the original step list so disclosures survive a growing group. */
+export function workRows(steps: TranscriptStep[]) {
+  const rows: { start: number; end: number; label?: string; running?: boolean; failed?: boolean }[] = [];
+  const activity = (step: TranscriptStep) => step.tool || step.kind === "think";
+  for (let start = 0; start < steps.length;) {
+    let end = start + 1;
+    if (activity(steps[start])) {
+      while (end < steps.length && !steps[end].breakBefore && activity(steps[end])) end++;
+    }
+    if (end === start + 1) rows.push({ start, end });
+    else {
+      const group = steps.slice(start, end);
+      const tools = group.filter(step => step.tool).length;
+      const calls = tools === 1 ? "1 tool call" : tools + " tool calls";
+      rows.push({
+        start, end,
+        label: !tools ? "Thinking" : tools === group.length ? calls : "Thinking · " + calls,
+        running: group.some(step => step.running),
+        failed: group.some(step => step.failed || step.exit),
+      });
+    }
+    start = end;
+  }
+  return rows;
+}
+
+// Text becomes commentary only once more work follows it. The trailing text
+// stays in the reply, including while it streams and when the work is folded.
+function addActivity(turn: MutableTurn, step: MutableStep): void {
+  if (turn.pendingText !== undefined) {
+    for (const block of turn.blocks.splice(turn.pendingText)) {
+      if (block.p?.trim()) turn.steps.push({ kind: "commentary", label: block.p });
+    }
+    turn.pendingText = undefined;
+  }
+  if (turn.breakBefore) {
+    step.breakBefore = true;
+    turn.breakBefore = false;
+  }
+  turn.steps.push(step);
+}
+
 function applyLiveDeltas(
   turn: MutableTurn,
   deltas: TurnStreamDelta[],
+  saved: { text: string; reasoning: string },
   stepForCall: (
     turn: MutableTurn,
     callId: string,
@@ -504,14 +564,30 @@ function applyLiveDeltas(
   ) => MutableStep,
   registerFile: (path: unknown, diff?: string, produced?: boolean) => void,
 ): void {
-  let streamedText = "";
+  // A snapshot replays the run from its start. Consume its saved prefix
+  // independently for each channel, without merging across intervening calls.
+  const offset = { text: 0, reasoning: 0 };
   for (const delta of deltas) {
-    if (delta.type === "text_delta") streamedText += delta.text;
-    else if (delta.type === "reasoning_delta") {
-      const last = turn.steps.at(-1);
-      if (last?.kind === "think" && last.label === "Reasoning" && !last.callId) {
-        last.output = (last.output ?? "") + delta.text;
-      } else turn.steps.push({ kind: "think", label: "Reasoning", output: delta.text });
+    if (delta.type === "text_delta" || delta.type === "reasoning_delta") {
+      const kind = delta.type === "text_delta" ? "text" : "reasoning";
+      const start = offset[kind];
+      const prefix = saved[kind].slice(start, start + delta.text.length);
+      const text = delta.text.startsWith(prefix) ? delta.text.slice(prefix.length) : delta.text;
+      offset[kind] += delta.text.length;
+      if (!text) continue;
+      if (kind === "text") {
+        const last = turn.blocks.at(-1);
+        if (turn.pendingText !== undefined && last?.p !== undefined) last.p += text;
+        else {
+          turn.pendingText = turn.blocks.length;
+          turn.blocks.push({ p: text });
+        }
+      } else {
+        const last = turn.steps.at(-1);
+        if (last?.kind === "think" && turn.pendingText === undefined && !turn.breakBefore) {
+          last.output = (last.output ?? "") + text;
+        } else addActivity(turn, { kind: "think", label: "Reasoning", output: text });
+      }
     } else if (delta.type === "tool_call_start") {
       const step = stepForCall(turn, delta.callId, delta.toolName, delta.input, delta.toolProvider);
       step.detail = delta.mediation;
@@ -522,7 +598,10 @@ function applyLiveDeltas(
       step.output = [command, output].filter(Boolean).join(command && output ? "\n\n" : "");
       step.resultSeen = true;
       if (delta.result.cancelled) step.detail = "Cancelled";
-      else if (delta.result.isError || delta.result.errorCode) step.detail = delta.result.errorCode ?? "Failed";
+      else if (delta.result.isError || delta.result.errorCode) {
+        step.detail = delta.result.errorCode ?? "Failed";
+        step.failed = true;
+      }
       const exit = findExitCode(output);
       if (exit !== undefined) step.exit = exit;
       const diff = outputDiffSummary(output);
@@ -540,38 +619,6 @@ function applyLiveDeltas(
       turn.queued = false;
     }
   }
-  if (streamedText) appendStreamedText(turn, streamedText);
-}
-
-function appendStreamedText(turn: MutableTurn, streamed: string): void {
-  const historical = turn.assistantText;
-  if (!historical) {
-    turn.blocks.push({ p: streamed });
-    turn.assistantText = streamed;
-    turn.assistantBlockIndex = turn.blocks.length - 1;
-    return;
-  }
-  if (historical.includes(streamed) || streamed === historical) return;
-  if (streamed.startsWith(historical)) {
-    const remainder = streamed.slice(historical.length);
-    appendToAssistantBlock(turn, remainder);
-    return;
-  }
-  let overlap = Math.min(historical.length, streamed.length);
-  while (overlap > 0 && !historical.endsWith(streamed.slice(0, overlap))) overlap--;
-  const remainder = streamed.slice(overlap);
-  appendToAssistantBlock(turn, remainder);
-}
-
-function appendToAssistantBlock(turn: MutableTurn, text: string): void {
-  if (!text) return;
-  const block = turn.assistantBlockIndex === undefined ? undefined : turn.blocks[turn.assistantBlockIndex];
-  if (block?.p !== undefined) block.p += text;
-  else {
-    turn.blocks.push({ p: text });
-    turn.assistantBlockIndex = turn.blocks.length - 1;
-  }
-  turn.assistantText += text;
 }
 
 // Agent stores job interrupts as a single internal text part. Match only its
@@ -590,6 +637,8 @@ function jobCompletion(message: Message): JobCompletion | undefined {
 
 function appendNotice(turn: MutableTurn, level: "info" | "warn" | "error", text: string): void {
   const label = level === "warn" ? "Warning" : level === "error" ? "Error" : "Notice";
+  turn.pendingText = undefined;
+  turn.breakBefore = true;
   turn.blocks.push({ p: "> **" + label + ":** " + text });
 }
 
@@ -915,9 +964,10 @@ declare global {
   interface Window {
     Transcript: {
       map: typeof map;
+      workRows: typeof workRows;
       markdown: typeof markdown;
     };
   }
 }
 
-if (typeof window !== "undefined") window.Transcript = { map, markdown };
+if (typeof window !== "undefined") window.Transcript = { map, workRows, markdown };

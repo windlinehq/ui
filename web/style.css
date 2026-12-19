@@ -129,7 +129,6 @@
   transition: --fade-top .18s ease, --fade-bottom .18s ease;
 }
 .scroll.fade { --fade: 36px; }
-.steps.fade { --fade: 20px; }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -414,17 +413,21 @@ code, kbd, .mono { font-family: var(--mono); font-size: .9em; }
   border: 0; border-radius: var(--r-control); background: none; color: var(--muted); font-size: 13px;
 }
 .trace-sum:hover { background: var(--hover); color: var(--text); }
-.trace-sum .chev { transition: transform .2s var(--ease); width: 14px; height: 14px; }
-.trace[data-open] .trace-sum .chev { transform: rotate(90deg); }
+:is(.trace-sum, .activity-sum) .chev { transition: transform .2s var(--ease); width: 14px; height: 14px; }
+:is(.trace-sum, .activity-sum)[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .trace-sum .dim { color: var(--faint); }
 .trace-sum .tabular { font-variant-numeric: tabular-nums; }
-/* Long step lists scroll after about six lines. The line is drawn in the background so it scrolls with the steps. */
-.steps {
+.steps, .activity-body {
   list-style: none; margin: 4px 0 0 6px; padding: 0 4px 0 22px;
-  max-height: calc(6 * 28px + 4px); overflow-y: auto; overscroll-behavior: contain;
-  background: linear-gradient(var(--line-strong), var(--line-strong)) 3px 0 / 1px 100% no-repeat local;
-  scrollbar-width: thin;
+  background: linear-gradient(var(--line-strong), var(--line-strong)) 3px 0 / 1px 100% no-repeat;
 }
+.work-text { padding: 5px 0; color: var(--muted); font-size: 13px; }
+.activity-sum {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 22px; padding: 0;
+  background: none; border: 0; color: inherit; font: inherit;
+}
+.activity-sum:hover, .activity-sum[aria-expanded="true"] { color: var(--text); }
+.activity-body { margin-left: 0; padding-right: 0; }
 .step { position: relative; padding: 3px 0; font-size: 13px; color: var(--muted); contain: layout style; }
 .step::before {
   content: ""; position: absolute; left: -22px; top: 10.5px; width: 7px; height: 7px; border-radius: 50%;

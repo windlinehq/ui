@@ -454,7 +454,7 @@ function revealResult() {
   if (!raw) return;
   const hit = wsResolveHit(find?.id || state.route.id, raw);
   const article = hit.turn >= 0 ? $(`#scroll article[data-turn="${hit.turn}"]`) : null;
-  const target = article?.querySelector(hit.where === "prompt" ? ".prompt" : ".prose") || article || null;
+  const target = article?.querySelector(hit.where === "prompt" ? ".prompt" : ".reply > .prose") || article || null;
   if (typeof CSS !== "undefined" && CSS.highlights) CSS.highlights.delete("match");
   $$(".found-message", $("#scroll") || document).forEach((el) => el.classList.remove("found-message"));
   if (!target) return;

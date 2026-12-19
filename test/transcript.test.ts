@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createContext, runInContext } from "node:vm";
 import { assets } from "../src/assets";
 import type { Message, RunRecord, TurnStreamDelta } from "@windline/sdk";
-import { map, markdown } from "../web/transcript";
+import { map, markdown, workRows } from "../web/transcript";
 
 const sessionId = "session-1";
 const ownerUserId = "user-1";
@@ -268,7 +268,7 @@ test("merges live deltas into the matching turn and reports cancellation", () =>
   const turn = result.turns[0];
   expect(turn.live).toBe(false);
   expect(turn.stopped).toBe(true);
-  expect(turn.blocks).toEqual([{ p: "The first check passed." }]);
+  expect(turn.steps[1]).toEqual({ kind: "commentary", label: "The first check passed." });
   expect(turn.steps.find((step) => step.kind === "think")?.output).toBe("Checking. Waiting.");
   expect(turn.steps.find((step) => step.label === "Run command")?.detail).toBe("Cancelled");
   expect(turn.usage).toEqual({ inputTokens: 20, outputTokens: 8 });
@@ -435,4 +435,70 @@ test("highlights multiline source and balances Prism tokens at each file line", 
   for (const large of ["a".repeat(150001), "\n".repeat(5000)]) {
     expect(highlight.renderSource("main.ts", large)).toStartWith('<pre class="v-plain">');
   }
+});
+
+test("groups only adjacent work and keeps the final answer outside the trace", () => {
+  const prompt = message({ id: "p", seq: 1, role: "user", kind: "user", runId: "r", parts: [] });
+  const call = (callId: string) => ({ type: "tool_call" as const, callId, name: "lookup", input: {} });
+  const think = { type: "reasoning" as const, text: "Checking." };
+  const reply = message({ id: "a", seq: 2, role: "assistant", kind: "internal", runId: "r", parts: [
+    { type: "text", text: "First." }, think, call("one"),
+    { type: "text", text: "Next." }, call("two"), call("three"),
+    { type: "tool_result", callId: "two", name: "lookup", content: [], isError: true },
+    { type: "notice", level: "warn", text: "Check failed." }, call("four"),
+    { type: "compaction", compactionId: "c", owner: "harness", coversThroughMessageId: "p" },
+    think, think, { type: "text", text: "Done." },
+  ] });
+  const turn = map([prompt, reply], [], null).turns[0];
+  expect(turn.blocks).toEqual([{ p: "> **Warning:** Check failed." }, { p: "Done." }]);
+  const rows = workRows(turn.steps);
+  expect(rows.map(row => row.label ?? turn.steps[row.start].label)).toEqual([
+    "First.", "Thinking · 1 tool call", "Next.", "2 tool calls", "lookup", "Context compacted by harness", "Thinking",
+  ]);
+  expect(rows[3].failed).toBe(true);
+  expect(workRows([...turn.steps.slice(4, 6), { kind: "agent", label: "Child" }])).toHaveLength(2);
+});
+
+test("replaying a live snapshot preserves saved boundaries and counts each call once", () => {
+  const prompt = message({ id: "p", seq: 1, role: "user", kind: "user", runId: "r", parts: [] });
+  const internal = { role: "assistant", kind: "internal", runId: "r" } as const;
+  const history = [
+    prompt,
+    message({ ...internal, id: "intro", seq: 2, parts: [
+      { type: "text", text: "First." }, { type: "reasoning", text: "Checking." },
+    ] }),
+    message({ ...internal, id: "call", seq: 3, parts: [
+      { type: "tool_call", callId: "one", name: "lookup", input: {} },
+    ] }),
+  ];
+  const call = { toolName: "lookup", mediation: "native" } as const;
+  const deltas: TurnStreamDelta[] = [
+    { type: "text_delta", text: "Fir" }, { type: "text_delta", text: "st." },
+    { type: "reasoning_delta", text: "Checking." },
+    { type: "tool_call_start", callId: "one", ...call, input: {} },
+    { type: "tool_call_end", callId: "one", ...call, result: { content: [{ type: "text", text: "OK" }] } },
+    { type: "text_delta", text: "Next." },
+    { type: "tool_call_start", callId: "two", ...call, input: {} },
+    { type: "tool_call_start", callId: "three", ...call, input: {} },
+    { type: "text_delta", text: "Answer." },
+  ];
+  const live = { runId: "r", deltas };
+  const turn = map(history, [], live).turns[0];
+  expect(turn.steps).toEqual(map([prompt], [], live).turns[0].steps);
+  expect(turn.blocks).toEqual([{ p: "Answer." }]);
+  expect(workRows(turn.steps).map(r => [r.label, r.running])).toEqual([
+    [undefined, undefined], ["Thinking · 1 tool call", false], [undefined, undefined], ["2 tool calls", true],
+  ]);
+  expect(turn.steps[2].output).toBe("OK");
+});
+
+test("legacy answer-first messages keep their answers visible", () => {
+  const turn = map([
+    message({ id: "p", seq: 1, role: "user", kind: "user", parts: [] }),
+    message({ id: "a", seq: 2, role: "assistant", kind: "internal", parts: [
+      { type: "text", text: "Answer." }, { type: "reasoning", text: "Checking." },
+    ] }),
+  ], [], null).turns[0];
+  expect(turn.blocks).toEqual([{ p: "Answer." }]);
+  expect(turn.steps).toEqual([{ kind: "think", label: "Reasoning", output: "Checking." }]);
 });

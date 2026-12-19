@@ -36,7 +36,8 @@ const state = {
   fast: false,
   approvalMode: "manual",
   viewer: WindlineViewer.create(),
-  openTraces: new Set(),
+  openTraces: new Map(),
+  openGroups: new Map(),
   openSteps: new Set(),
   settings: { ...JSON.parse(JSON.stringify(DEFAULT_SETTINGS)), ...store.get("settings", {}) },
   find: null,
@@ -442,10 +443,14 @@ function replyUsage(usage) {
 function turnSig(s, t, i, isLast, usage) {
   if (t.live || t.queued) return "";
   const key = s.id + ":" + encodeURIComponent(t.messageId);
-  const traceOpen = state.openTraces.has(key) || !state.settings.hideWork ? 1 : 0;
+  const traceOpen = state.openTraces.get(key) ?? !state.settings.hideWork;
   let openSteps = "";
   if (traceOpen && t.steps) {
-    for (let j = 0; j < t.steps.length; j++) if (state.openSteps.has(key + ":" + j)) openSteps += j + ",";
+    for (let j = 0; j < t.steps.length; j++) {
+      if (state.openSteps.has(key + ":" + j)) openSteps += j + ",";
+      const group = state.openGroups.get(key + ":group:" + j);
+      if (group !== undefined) openSteps += "g" + j + group + ",";
+    }
   }
   const ref = t.model || s.model;
   const retryable = (t.stopped || t.failed) && !s.archived && canChange(s) && isLast ? 1 : 0;
@@ -466,7 +471,7 @@ function turnHtml(s, t, i, isLast = false) {
     </div>
     <div class="reply">
       ${t.queued ? '<span class="status">Queued</span>' : t.live && !t.steps.length && !t.blocks.length ? '<span class="status running" role="status">'+windMark(true)+'<span class="shim">Working</span></span>' : ""}
-      ${trace(s, t, i)}
+      ${trace(s, t)}
       ${kidLine(s, i)}
       ${t.blocks.length ? `<div class="prose" data-k="prose" data-fx="rise" ${streaming ? 'aria-busy="true"' : ""}>${blocks(t)}</div>` : ""}
       ${t.failed ? `<p class="notice" data-k="failed" data-fx="rise">${icon("circle-alert")}${esc(t.failed)}</p>` : ""}
@@ -515,22 +520,50 @@ function jobRow(job) {
   </details>`;
 }
 
-function trace(s, t, i) {
-  if (!t.steps || !t.steps.length) return "";
+function trace(s, t) {
+  if (!t.steps?.length) return "";
   const key = s.id + ":" + encodeURIComponent(t.messageId);
   const live = t.live;
-  const open = !!(live || state.openTraces.has(key) || !state.settings.hideWork);
-  const n = t.steps.filter((x) => x.kind !== "think").length || t.steps.length;
+  const traceKey = live ? key + ":live" : key;
+  const open = state.openTraces.get(traceKey) ?? (!!live || !state.settings.hideWork);
+  const tools = t.steps.filter(st => st.tool).length;
+  const count = tools ? plural(tools, "tool call", "tool calls")
+    : plural(t.steps.filter(st => st.kind !== "commentary").length, "step", "steps");
   const run = state.runs[s.id];
   const elapsed = live ? fmtElapsed(run ? Date.now() - run.start + (run.offset || 0) : 0) : null;
   const sum = live
-    ? `${windMark(true)}<span class="shim">Working</span><span class="dim tabular" data-elapsed="${s.id}">${elapsed}</span><span class="dim">· ${plural(n, "step", "steps")}</span>`
-    : `${icon("chevron-right", "chev")}<span>${t.took ? `Worked for ${esc(t.took)}` : "Worked"}</span><span class="dim">· ${plural(n, "step", "steps")}</span>`;
-  // The step list is only in the page while it's open, so it opens and closes up through data-fx="fold".
-  return `<div class="trace" data-k="trace" data-fx="rise" ${open && !live ? "data-open" : ""} ${live ? "data-live" : ""}>
-    ${live ? `<div class="trace-sum" role="status" data-k="sum-live">${sum}</div>` : `<button class="trace-sum" data-k="sum" data-act="trace" data-key="${key}" aria-expanded="${open}">${sum}</button>`}
-    ${open ? `<ol class="steps fade" data-k="steps" data-fx="fold" ${t.steps.length > 6 ? `tabindex="0" aria-label="${plural(n, "step", "steps")}"` : ""}>${t.steps.map((st, j) => step(st, key + ":" + j, live && j === t.steps.length - 1, j)).join("")}</ol>` : ""}
+    ? `${windMark(true)}<span class="shim">Working</span><span class="dim tabular" data-elapsed="${s.id}">${elapsed}</span>`
+    : `<span>${t.took ? `Worked for ${esc(t.took)}` : "Worked"}</span>`;
+  return `<div class="trace" data-k="trace" data-fx="rise" ${live ? "data-live" : ""}>
+    <button class="trace-sum" data-k="sum" data-act="trace" data-key="${traceKey}" aria-expanded="${open}">
+      ${icon("chevron-right", "chev")}${sum}<span class="dim">· ${count}</span>
+    </button>
+    ${open ? `<ol class="steps" data-k="steps" data-fx="fold">${workHtml(t, key)}</ol>` : ""}
   </div>`;
+}
+
+function workHtml(t, key) {
+  const steps = t.steps;
+  const thinking = j => t.live && j === steps.length - 1 && steps[j].kind === "think" && !t.blocks.length;
+  const renderStep = j => step(steps[j], key + ":" + j, steps[j].running || thinking(j), j);
+  return Transcript.workRows(steps).map(({ start, end, label, running, failed }) => {
+    if (steps[start].kind === "commentary") {
+      return `<li class="work-text prose" data-k="text:${start}">${Transcript.markdown(steps[start].label)}</li>`;
+    }
+    if (!label) return renderStep(start);
+    const groupKey = key + ":group:" + start;
+    const open = state.openGroups.get(groupKey) ?? state.openSteps.has(key + ":" + start);
+    let body = "";
+    if (open) {
+      for (let j = start; j < end; j++) body += renderStep(j);
+    }
+    return `<li class="step activity" data-k="group:${start}" ${running || thinking(end - 1) ? "data-live" : ""} ${failed ? 'data-exit="bad"' : ""}>
+      <button class="activity-sum" data-act="group" data-key="${groupKey}" aria-expanded="${open}">
+        ${label}${failed ? '<span class="tag bad">Failed</span>' : ""}${icon("chevron-right", "chev")}
+      </button>
+      ${open ? `<ol class="activity-body" data-k="body" data-fx="fold">${body}</ol>` : ""}
+    </li>`;
+  }).join("");
 }
 
 function step(st, key, isLive, j) {
@@ -541,7 +574,7 @@ function step(st, key, isLive, j) {
     : st.output !== undefined && st.output !== ""
       ? `<button class="lbl" data-act="step" data-key="${key}" aria-expanded="${open}">${esc(st.label)}</button>`
       : `<span class="lbl">${esc(st.label)}</span>`;
-  return `<li class="step" data-k="${j}" data-fx="rise" data-kind="${esc(st.kind)}" ${st.exit ? 'data-exit="bad"' : ""} ${isLive ? "data-live" : ""}>
+  return `<li class="step" data-k="${j}" data-fx="rise" data-kind="${esc(st.kind)}" ${st.failed || st.exit ? 'data-exit="bad"' : ""} ${isLive ? "data-live" : ""}>
     <div class="step-line">${label}${st.file && st.output ? `<button class="btn quiet sm" data-act="step" data-key="${key}" aria-expanded="${open}">${open?"Hide output":"Output"}</button>` : ""}${tag}</div>
     ${open && st.output ? `<pre data-k="out" data-fx="fold">${esc(st.output)}</pre>` : ""}
   </li>`;
@@ -724,13 +757,6 @@ function afterRender(r) {
     jumpState(scroll);
   }
   state.toBottom = false;
-  // A live step list follows its newest step.
-  const liveSteps = $$(".trace[data-live] .steps");
-  for (let i = 0; i < liveSteps.length; i++) {
-    const o = liveSteps[i];
-    if (!o._follow) { o._follow = true; o.scrollTop = o.scrollHeight; }
-    else if (o.scrollHeight - o.scrollTop - o.clientHeight > 1) o.scrollTo({ top: o.scrollHeight, behavior: reduced() ? "auto" : "smooth" });
-  }
   state.keepScroll = false;
   if (r.view !== "settings") state.lastChat = r.id ? "#/s/"+r.id : "#/new";
   const input = $("#input");
@@ -893,8 +919,23 @@ document.addEventListener("click", (e) => {
     case "vhide": closePreview(); break;
     case "vopen": WindlineViewer.openWindow(state.viewer.active); break;
     case "vmode": state.viewer.active.mode = t.dataset.mode; showPreview(state.viewer.active); break;
-    case "trace": { const k = t.dataset.key; state.openTraces.has(k) ? state.openTraces.delete(k) : state.openTraces.add(k); if (!state.settings.hideWork) { state.settings.hideWork = true; state.openTraces.clear(); } state.keepScroll = true; state.restoreFocus = `[data-key="${k}"]`; render(); break; }
-    case "step": { const k = t.dataset.key; state.openSteps.has(k) ? state.openSteps.delete(k) : state.openSteps.add(k); state.keepScroll = true; state.restoreFocus = `[data-key="${k}"]`; render(); break; }
+    case "trace":
+    case "group":
+    case "step": {
+      const key = t.dataset.key;
+      const open = t.getAttribute("aria-expanded") !== "true";
+      if (a === "step") {
+        // An open singleton can become a group when the next call arrives.
+        const group = t.closest(".activity")?.querySelector(".activity-sum");
+        if (group) state.openGroups.set(group.dataset.key, true);
+        if (open) state.openSteps.add(key);
+        else state.openSteps.delete(key);
+      } else (a === "trace" ? state.openTraces : state.openGroups).set(key, open);
+      state.keepScroll = true;
+      state.restoreFocus = `[data-key="${key}"]`;
+      render();
+      break;
+    }
     case "copy": {
       const turn = state.turns[sid]?.[+t.dataset.turn];
       const value = t.dataset.text ?? (t.hasAttribute("data-prompt") ? turn.prompt : replyText(turn));
@@ -1523,7 +1564,7 @@ function scheduleStreamTurn(s, turnIndex) {
     if (!job || state.route.view !== "session" || state.route.id !== job.s.id) return;
     const turn = (state.turns[job.s.id] || [])[job.turnIndex];
     if (!turn) return;
-    const prose = $(`#scroll article[data-turn="${job.turnIndex}"] .prose`);
+    const prose = $(`#scroll article[data-turn="${job.turnIndex}"] .reply > .prose`);
     if (!prose) { rerenderSession(job.s); return; }
     const sc = $("#scroll");
     const stick = sc ? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 48 : false;

@@ -196,6 +196,92 @@ export function sessionCookie(token: string, origin: URL) {
     await demo.close();
   }
 }
+async function checkToolGroups() {
+  const demo = await browser.newPage({ storageState: await page.context().storageState(), colorScheme: "light" });
+  demo.setDefaultTimeout(5500);
+  demo.on("pageerror", error => errors.push(error.message));
+  let running = true;
+  let sessionId;
+  let runId;
+  try {
+    await demo.route("**/api/history", async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const prompt = data.messages.find(m => m.kind === "user");
+      if (running) {
+        sessionId = prompt.sessionId;
+        runId = prompt.runId;
+        data.state.activeRunId = runId;
+        data.runs = data.runs.map(run => ({ ...run, status: "running", endedAt: undefined }));
+        data.messages = [prompt];
+        data.live = { runId, seq: 3, deltas: [
+          { type: "text_delta", text: "I’ll check the entry point." },
+          { type: "reasoning_delta", text: "Find the main module." },
+          { type: "tool_call_start", toolName: "read", callId: "read", mediation: "native", input: { path: "src/index.ts" } },
+        ] };
+        return route.fulfill({ response, json: data });
+      }
+      const command = (callId, command, output) => [
+        { type: "tool_call", name: "shell", callId, input: { command } },
+        { type: "tool_result", name: "shell", callId, content: [{ type: "text", text: output }] },
+      ];
+      data.messages = [prompt, {
+        ...prompt, id: "work", seq: prompt.seq + 1, kind: "internal", role: "assistant",
+        parts: [
+          { type: "text", text: "I’ll check the entry point." },
+          { type: "reasoning", text: "Find the main module." },
+          { type: "tool_call", name: "read", callId: "read", input: { path: "src/index.ts" } },
+          { type: "text", text: "I’ll run the tests and typecheck." },
+          ...command("tests", "bun test", "12 tests passed"),
+          ...command("types", "bun run typecheck", "Exit code: 0"),
+          { type: "text", text: "All 12 tests passed and the types checked out." },
+        ],
+      }];
+      await route.fulfill({ response, json: data });
+    });
+    await demo.goto(page.url());
+    const trace = demo.locator("[data-act=trace]");
+    const groups = demo.locator("[data-act=group]");
+    await demo.locator(".activity[data-live]").waitFor();
+    assert.equal(await trace.getAttribute("aria-expanded"), "true");
+    await groups.first().click();
+    await demo.evaluate(({ sessionId, runId }) => handleEvent({
+      type: "delta", sessionId, runId, seq: 4, deltas: [
+        { type: "tool_call_start", toolName: "shell", callId: "tests", mediation: "native", input: {} },
+      ],
+    }), { sessionId, runId });
+    await demo.getByText("Thinking · 2 tool calls").waitFor();
+    assert.equal(await groups.first().getAttribute("aria-expanded"), "true");
+    await groups.first().click();
+    running = false;
+    await demo.evaluate(id => loadSession(id), sessionId);
+    await demo.locator(".steps").waitFor({ state: "detached" });
+    await demo.getByText("All 12 tests passed and the types checked out.").waitFor();
+    assert.equal(await groups.count(), 0);
+    await trace.press("Enter");
+    assert.deepEqual(await groups.allTextContents().then(labels => labels.map(s => s.trim())),
+      ["Thinking · 1 tool call", "2 tool calls"]);
+    assert.equal(await demo.locator(".activity-body").count(), 0);
+    await groups.last().press("Enter");
+    await demo.locator(".activity-body [data-act=step]").first().click();
+    await demo.locator(".activity-body pre").getByText(/12 tests passed/).waitFor();
+    assert.equal(await groups.first().getAttribute("aria-expanded"), "false");
+    await trace.click();
+    await demo.locator(".steps").waitFor({ state: "detached" });
+    await trace.click();
+    await demo.locator(".activity-body pre").waitFor();
+    await demo.waitForTimeout(400);
+    await demo.screenshot({ path: join(output, "tool-groups.png") });
+    await demo.setViewportSize({ width: 320, height: 720 });
+    await groups.first().click();
+    await demo.locator('.activity-body [data-open-file="src/index.ts"]').waitFor();
+    assert.ok(await demo.locator(".trace").evaluate(el => el.scrollWidth <= el.clientWidth));
+    await demo.waitForTimeout(400);
+    await demo.screenshot({ path: join(output, "tool-groups-mobile.png") });
+  } finally {
+    await demo.close();
+  }
+}
 async function checkJobInterrupt() {
   const demo = await browser.newPage({ storageState: await page.context().storageState(), colorScheme: "dark" });
   demo.setDefaultTimeout(5500);
@@ -860,6 +946,7 @@ try {
   await page.keyboard.press("Escape");
   await page.locator(".project-btn").waitFor();
   await checkApprovalRequest();
+  await checkToolGroups();
   await checkJobInterrupt();
   await checkPrompt();
   await click('[data-open-file="src/index.ts"]');
