@@ -61,7 +61,7 @@ async function checkReplyFiles() {
   demo.setDefaultTimeout(5500);
   demo.on("pageerror", error => errors.push(error.message));
   const image = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300"><rect width="900" height="300" fill="#59808f"/></svg>');
-  const archive = Buffer.alloc(1500000, 17);
+  const archive = Buffer.alloc(20 * 1024 * 1024 + 1, 17);
   const files = [
     { type: "file", blobId: "a".repeat(64), name: "banner.svg", mimeType: "image/svg+xml", sizeBytes: image.length },
     { type: "file", blobId: "b".repeat(64), name: "project.zip", mimeType: "application/zip", sizeBytes: archive.length },
@@ -93,7 +93,7 @@ async function checkReplyFiles() {
     await demo.waitForTimeout(450);
     assert.ok(await demo.locator(".reply-files").evaluate(el => el.scrollWidth <= el.clientWidth));
     await demo.screenshot({ path: join(output, "reply-files.png") });
-    const pending = demo.waitForEvent("download");
+    const pending = demo.waitForEvent("download", { timeout: 15000 });
     await demo.getByRole("button", { name: "Download project.zip" }).click();
     const download = await pending;
     assert.equal(download.suggestedFilename(), "project.zip");

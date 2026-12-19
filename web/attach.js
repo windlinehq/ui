@@ -5,7 +5,7 @@
 // app.js owns rendering. This module keeps the draft lists, validates and reads files, builds the
 // composer chips and the message strip, runs the preview, and frees object URLs nobody needs.
 const WindlineAttach = (() => {
-  const MAX_BYTES = 20 * 1024 * 1024;     // per file
+  const MAX_BYTES = 20 * 1024 * 1024;     // per composer upload
   const MAX_TOTAL = 50 * 1024 * 1024;     // per message
   const MAX_FILES = 10;                   // per message
   const TEXT_PREVIEW_BYTES = 1024 * 1024; // text previews read at most this much
@@ -202,12 +202,13 @@ const WindlineAttach = (() => {
     drafts.delete(from);
     notes.delete(from);
   }
+  // A reply file can use the entire message budget. Uploads keep their own per-file limit.
   function normalizeBase64(data) {
-    if (typeof data !== "string" || data.length > Math.ceil(MAX_BYTES / 3) * 4 || data.length % 4 !== 0
+    if (typeof data !== "string" || data.length > Math.ceil(MAX_TOTAL / 3) * 4 || data.length % 4 !== 0
       || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return null;
     try {
       const raw = atob(data);
-      if (raw.length > MAX_BYTES) return null;
+      if (raw.length > MAX_TOTAL) return null;
       const bytes = new Uint8Array(raw.length);
       for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
       return bytes;

@@ -107,6 +107,8 @@ The UI validates the request host, port and scheme and requires same-origin API 
 
 With Windline Files installed and `attach` available to the model, ask for a file to be attached to the conversation. The reply shows images inline and provides a download button for each file. Select a filename to preview it or browse the other attachments. Editing a prompt restores only the files you sent.
 
+In **Settings → Files**, **Maximum attachment size** controls the per-file limit for `attach`. It defaults to 20 MiB and can go up to the 50 MiB batch limit. Composer uploads have a separate limit.
+
 Agent keeps a copy with the session. Downloads work without `ui.files.read` or `fileRoots` and survive changes to the workspace. A workspace link still opens the current file on disk.
 
 ### Project browser and file viewer
