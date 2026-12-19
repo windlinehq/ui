@@ -175,3 +175,8 @@ body::after {
   border: none;
   border-radius: 2px;
 }
+
+/* WebGPU renders the procedural cork texture; keep CPU feTurbulence SVG as fallback. */
+:root[data-gpu-effect="corkboard"] body {
+  background: #b07f4e;
+}

@@ -40,7 +40,24 @@ export const CSS_MAX = 64_000;
 export const COLOR_RE = /^(?:#[0-9a-f]{3,8}|rgba?\([\d\s.,%/]{3,40}\))$/i;
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const FONT_ITEM_RE = /^(?:"[\w .-]+"|'[\w .-]+'|[\w .-]+)$/;
-const EFFECTS = new Set(["fluid"]);
+export const THEME_EFFECTS = [
+  "fluid",
+  "aurora",
+  "lava-lamp",
+  "synthwave",
+  "neon-anime-rice",
+  "golden-hour",
+  "frutiger-aero",
+  "phosphor",
+  "under-construction",
+  "glasshouse",
+  "xp-blue",
+  "pinstripe",
+  "corkboard",
+  "paper-grain",
+] as const;
+
+const EFFECTS = new Set<string>(THEME_EFFECTS);
 
 const COLOR_KEYS: (keyof ThemeColors)[] = [
   "bg",

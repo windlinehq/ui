@@ -20,5 +20,6 @@
     "ok": "#4ade80",
     "shadow": "rgba(0, 0, 0, 0.5)"
   },
-  "order": 22
+  "order": 22,
+  "effect": "aurora"
 }

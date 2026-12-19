@@ -403,3 +403,8 @@ kbd { border-color: #aca899; background: #f4f3ee; color: #333; border-radius: 2p
   :root[data-theme][data-theme-bg] .app .stage { margin: 0; border: 0; border-radius: 0; }
   .bar { margin: 0; border-radius: 0; }
 }
+
+/* WebGPU renders the procedural Bliss sky, drifting clouds, and hills; keep SVG blur as fallback. */
+:root[data-gpu-effect="xp-blue"] body::before {
+  display: none;
+}

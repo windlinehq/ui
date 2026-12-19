@@ -25,5 +25,6 @@
     "mono": "\"Lucida Console\", Consolas, ui-monospace, Menlo",
     "heading": "\"Trebuchet MS\", Tahoma"
   },
-  "order": 39
+  "order": 39,
+  "effect": "xp-blue"
 }

@@ -87,3 +87,10 @@ body::before {
   border-color: #ffb347;
   box-shadow: 0 0 22px -6px rgba(255, 150, 30, 0.5);
 }
+
+/* WebGPU renders the CRT scanlines, vignette, and rolling refresh bar; keep CSS as fallback. */
+:root[data-gpu-effect="phosphor"] body::before,
+:root[data-gpu-effect="phosphor"] body::after {
+  display: none;
+  animation: none;
+}

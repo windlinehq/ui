@@ -62,3 +62,10 @@ body::after {
   background: linear-gradient(135deg, #ffb347, #ff5e62);
   color: #1d0b2b;
 }
+
+/* WebGPU renders the metaball lava lamp; keep CSS layers as automatic fallback. */
+:root[data-gpu-effect="lava-lamp"] body::before,
+:root[data-gpu-effect="lava-lamp"] body::after {
+  display: none;
+  animation: none;
+}

@@ -54,3 +54,8 @@ body::before {
   background: linear-gradient(135deg, #8a6bff, #5b8cff);
   box-shadow: 0 6px 18px -6px rgba(91, 108, 255, 0.6);
 }
+
+/* WebGPU renders the pastel conservatory mesh and prism caustics; keep CSS gradients as fallback. */
+:root[data-gpu-effect="glasshouse"] body::before {
+  display: none;
+}

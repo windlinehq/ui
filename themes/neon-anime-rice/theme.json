@@ -20,5 +20,6 @@
     "ok": "#00ff9d",
     "shadow": "rgba(0, 0, 0, 0.5)"
   },
-  "order": 36
+  "order": 36,
+  "effect": "neon-anime-rice"
 }

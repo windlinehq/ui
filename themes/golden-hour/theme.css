@@ -135,3 +135,11 @@ body::after {
   background: linear-gradient(135deg, #ffd27a, #ff7a59);
   color: #2a1020;
 }
+
+/* WebGPU renders the scroll-reactive atmospheric sky, sun, moon, and stars; keep CSS as fallback. */
+:root[data-gpu-effect="golden-hour"] body::before,
+:root[data-gpu-effect="golden-hour"] body::after,
+:root[data-gpu-effect="golden-hour"] .app::before {
+  display: none;
+  animation: none;
+}

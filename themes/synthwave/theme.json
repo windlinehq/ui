@@ -20,5 +20,6 @@
     "ok": "#5af7c8",
     "shadow": "rgba(0, 0, 0, 0.5)"
   },
-  "order": 25
+  "order": 25,
+  "effect": "synthwave"
 }

@@ -25,5 +25,6 @@
     "mono": "ui-monospace, SFMono-Regular, \"JetBrains Mono\", Menlo, Consolas",
     "heading": "\"Bodoni Moda\", serif"
   },
-  "order": 27
+  "order": 27,
+  "effect": "paper-grain"
 }

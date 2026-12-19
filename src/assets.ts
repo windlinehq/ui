@@ -59,16 +59,16 @@ export async function assets(installedThemes: Theme[] = []) {
     minify: true,
   });
   if (!built.success) throw new AggregateError(built.logs, "Could not bundle transcript renderer");
-  const fluidBuilt = await Bun.build({
-    entrypoints: [join(root, "fluid/sim.ts")],
+  const gpuBuilt = await Bun.build({
+    entrypoints: [join(root, "gpu/index.ts")],
     target: "browser",
     format: "iife",
     minify: true,
   });
-  if (!fluidBuilt.success) throw new AggregateError(fluidBuilt.logs, "Could not bundle fluid simulation");
+  if (!gpuBuilt.success) throw new AggregateError(gpuBuilt.logs, "Could not bundle WebGPU theme effects");
   const js = [
     await built.outputs[0].text(),
-    await fluidBuilt.outputs[0].text(),
+    await gpuBuilt.outputs[0].text(),
     ...(await Promise.all(scripts.map((name) => file(name + ".js").text()))),
   ];
   const css = await Promise.all(styles.map((name) => file(name + ".css").text()));

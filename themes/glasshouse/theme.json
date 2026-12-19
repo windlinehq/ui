@@ -20,5 +20,6 @@
     "ok": "#16a34a",
     "shadow": "rgba(15, 15, 20, 0.08)"
   },
-  "order": 23
+  "order": 23,
+  "effect": "glasshouse"
 }

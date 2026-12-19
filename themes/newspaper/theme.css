@@ -177,3 +177,8 @@ body::after {
 .composer .send:not(:disabled) {
   border-radius: 0;
 }
+
+/* WebGPU renders the newsprint grain overlay; keep CPU feTurbulence SVG as fallback. */
+:root[data-gpu-effect="paper-grain"] body::after {
+  display: none;
+}

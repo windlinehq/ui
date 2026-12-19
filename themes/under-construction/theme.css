@@ -239,3 +239,11 @@ body::after {
 .modal-head .icon-btn {
   color: #fff;
 }
+
+/* WebGPU renders the twinkling starfield and bottom flame strip; keep SMIL SVGs as fallback. */
+:root[data-gpu-effect="under-construction"] body {
+  background: #000033;
+}
+:root[data-gpu-effect="under-construction"] body::after {
+  display: none;
+}

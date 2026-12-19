@@ -572,3 +572,8 @@ kbd { border: 0; border-radius: 4px; background: linear-gradient(180deg, #fff, #
   .project-slot { margin-left: var(--side-gutter); }
   :root[data-theme][data-theme-bg] .app .stage { margin: 0; border-radius: 0; box-shadow: none; }
 }
+
+/* WebGPU renders the woven green felt desk texture; keep CPU feTurbulence SVG as fallback. */
+:root[data-gpu-effect="pinstripe"] body::before {
+  display: none;
+}

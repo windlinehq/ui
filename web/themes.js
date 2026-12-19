@@ -296,7 +296,7 @@ window.WindlineThemes = (() => {
       if (hasBg) document.documentElement.dataset.themeBg = "true";
       else delete document.documentElement.dataset.themeBg;
       if (style && style.textContent !== css) style.textContent = css;
-      window.WindlineThemeEffects?.syncEffect(safeMode() ? undefined : t.effect);
+      window.WindlineThemeEffects?.syncEffect(safeMode() ? undefined : t.effect, t.id);
       return effectiveMode;
     }
     document.documentElement.dataset.theme = resolvedMode;

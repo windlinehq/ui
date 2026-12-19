@@ -24,5 +24,6 @@
     "sans": "VT323, monospace",
     "mono": "VT323, monospace"
   },
-  "order": 26
+  "order": 26,
+  "effect": "phosphor"
 }

@@ -194,3 +194,16 @@ body::after {
     scale: 1.12;
   }
 }
+
+/* WebGPU renders the blurred conic plasma & anime sparkles; scope CSS spin to composer only. */
+:root[data-gpu-effect="neon-anime-rice"] body {
+  animation: none;
+}
+:root[data-gpu-effect="neon-anime-rice"] body::before,
+:root[data-gpu-effect="neon-anime-rice"] body::after {
+  display: none;
+  animation: none;
+}
+:root[data-gpu-effect="neon-anime-rice"] .composer {
+  animation: rice-spin 6s linear infinite;
+}

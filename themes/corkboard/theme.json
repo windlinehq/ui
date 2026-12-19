@@ -25,5 +25,6 @@
     "mono": "ui-monospace, SFMono-Regular, \"JetBrains Mono\", Menlo, Consolas",
     "heading": "Caveat, cursive"
   },
-  "order": 30
+  "order": 30,
+  "effect": "corkboard"
 }

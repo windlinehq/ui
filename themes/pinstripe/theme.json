@@ -25,5 +25,6 @@
     "mono": "Menlo, Monaco, ui-monospace, Consolas",
     "heading": "\"Helvetica Neue\", Helvetica, Arial"
   },
-  "order": 40
+  "order": 40,
+  "effect": "pinstripe"
 }

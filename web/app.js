@@ -149,8 +149,8 @@ function renderSignin(r, prev, moved) {
   state.route = r;
   delete app.dataset.viewer; delete app.dataset.drawer; delete app.dataset.nav;
   app.dataset.view = "signin";
-  applyTheme();
   document.documentElement.dataset.motion = reduced() ? "reduce" : "";
+  applyTheme();
   Motion.patch(app, WindlineAuth.view(), { way, animate: !!prev && !app.classList.contains("is-booting"), flip: false });
   WindlineAuth.after(!wasSignin || prev.provider !== r.provider);
 }
@@ -203,8 +203,8 @@ function render(opts = {}) {
   app.dataset.viewer = viewerOpen ? "open" : "closed";
   app.dataset.drawer = state.drawer ? "open" : "closed";
   app.dataset.sidebar = state.settings.sidebarLayout === "Two-line" ? "two-line" : "one-line";
-  applyTheme();
   document.documentElement.dataset.motion = reduced() ? "reduce" : "";
+  applyTheme();
   Motion.patch(app, `
     <aside class="side" aria-label="${r.view === "settings" ? "Settings" : "Sessions"}" ${phone() && !state.drawer ? "inert" : ""}>
       <div class="side-full" data-k="side:${r.view === "settings" ? "settings" : "sessions"}" data-fx="swap">${r.view === "settings" ? sideSettings(r) : sideSessions(r)}</div>
@@ -1009,12 +1009,18 @@ document.addEventListener("click", (e) => {
       const initAccent = existing?.colors?.accent?.startsWith("#") ? existing.colors.accent : "#7aa2f7";
       const initEffect = existing?.effect || "";
       const initCss = existing?.css || "";
+      const effectOpts = [
+        `<option value="" ${!initEffect ? "selected" : ""}>None</option>`,
+        ...Object.entries(window.WindlineThemeEffects?.EFFECTS || { fluid: { label: "Fluid" } }).map(
+          ([k, v]) => `<option value="${esc(k)}" ${initEffect === k ? "selected" : ""}>${esc(v.label || k)}</option>`,
+        ),
+      ].join("");
       const d = dialog(`<h2 id="dlg-h">${isEditCustom ? "Edit theme" : existing ? "Duplicate & edit theme" : "New custom theme"}</h2>
         <form class="workspace-form">
           <label>Name<input type="text" name="name" required maxlength="40" value="${esc(initName)}" placeholder="My Theme"></label>
           <div class="theme-color-row">
             <label>Scheme<select name="scheme"><option value="dark" ${initScheme === "dark" ? "selected" : ""}>Dark</option><option value="light" ${initScheme === "light" ? "selected" : ""}>Light</option></select></label>
-            <label>Effect<select name="effect"><option value="" ${!initEffect ? "selected" : ""}>None</option><option value="fluid" ${initEffect === "fluid" ? "selected" : ""}>Fluid</option></select></label>
+            <label>Effect<select name="effect">${effectOpts}</select></label>
           </div>
           <div class="theme-color-row">
             <label>Background<input type="color" name="bg" value="${esc(initBg)}"></label>
@@ -1603,6 +1609,7 @@ function scheduleStreamTurn(s, turnIndex) {
     const sc = $("#scroll");
     const stick = sc ? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 48 : false;
     Motion.patchRegion(prose, blocks(turn), { animate: false, flip: false });
+    window.WindlineThemeEffects?.pulseThemeEffect();
     if (state.viewer.open) WindlineViewer.markLinks(state.viewer.active, prose);
     if (sc && stick && state.settings.autoScroll) sc.scrollTop = sc.scrollHeight;
     if (sc) jumpState(sc);

@@ -123,3 +123,10 @@ body::after {
   background: linear-gradient(135deg, #ff4fd8, #b026ff);
   box-shadow: 0 0 18px #ff4fd8;
 }
+
+/* WebGPU renders the sliced sun, mountains, and perspective grid; keep CSS as automatic fallback. */
+:root[data-gpu-effect="synthwave"] body::before,
+:root[data-gpu-effect="synthwave"] body::after {
+  display: none;
+  animation: none;
+}

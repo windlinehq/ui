@@ -25,5 +25,6 @@
     "mono": "ui-monospace, SFMono-Regular, \"JetBrains Mono\", Menlo, Consolas",
     "heading": "Frutiger, Segoe UI, Calibri, Candara"
   },
-  "order": 24
+  "order": 24,
+  "effect": "frutiger-aero"
 }

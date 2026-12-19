@@ -468,3 +468,10 @@ kbd { border-color: #9fd8f0; background: var(--aero-gloss); color: #1f6690; }
   .project-slot { margin-left: var(--side-gutter); }
   :root[data-theme][data-theme-bg] .stage { margin-left: 0; border: 0; box-shadow: none; }
 }
+
+/* WebGPU renders the procedural sky, hills, lens flare, and rising bubbles; keep CSS as fallback. */
+:root[data-gpu-effect="frutiger-aero"] body::before,
+:root[data-gpu-effect="frutiger-aero"] body::after {
+  display: none;
+  animation: none;
+}
