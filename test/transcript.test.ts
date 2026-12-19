@@ -538,6 +538,42 @@ test("replaying a live snapshot preserves saved boundaries and counts each call 
   expect(turn.steps[2].output).toBe("OK");
 });
 
+test("tool searches keep their position and matches through replay and completion", () => {
+  const runId = "r";
+  const prompt = message({ id: "p", seq: 1, runId, role: "user", kind: "user", parts: [] });
+  const history = [prompt];
+  const deltas: TurnStreamDelta[] = [];
+  const matches = (schema = false) => JSON.stringify({
+    tools: [{ name: "calendar/forecast", ...(schema ? { inputSchema: { type: "object" } } : {}) }],
+    truncated: false,
+  });
+  for (const [callId, name, input, output] of [
+    ["before", "read", {}, "Weather request"],
+    ["search", "tool_search", { query: "weather" }, matches()],
+    ["after", "forecast", {}, "Sunny"],
+  ] as const) {
+    const call = { callId, toolName: name, mediation: "windline" } as const;
+    deltas.push(
+      { type: "tool_call_start", ...call, input },
+      { type: "tool_call_end", ...call, result: { content: [{ type: "text", text: name === "tool_search" ? matches(true) : output }] } },
+    );
+    history.push(
+      message({ id: callId, seq: history.length + 1, runId, role: "assistant", kind: "internal", parts: [
+        { type: "tool_call", callId, name, input, mediation: "windline" },
+      ] }),
+      message({ id: callId + "-result", seq: history.length + 2, runId, role: "tool", kind: "internal", parts: [
+        { type: "tool_result", callId, name, content: [{ type: "text", text: output }] },
+      ] }),
+    );
+  }
+  const live = { runId, deltas };
+  const steps = map([prompt], [], live).turns[0].steps;
+  expect(steps.map(step => step.label)).toEqual(["Read file", "Search tools", "forecast"]);
+  expect(steps[1]).toMatchObject({ running: false, output: "Query: weather\n\ncalendar/forecast" });
+  expect(map(history, [], live).turns[0].steps).toEqual(steps);
+  expect(map(history, [run({ runId, status: "completed" })], null).turns[0].steps).toEqual(steps);
+});
+
 test("legacy answer-first messages keep their answers visible", () => {
   const turn = map([
     message({ id: "p", seq: 1, role: "user", kind: "user", parts: [] }),

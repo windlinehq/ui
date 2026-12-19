@@ -1,6 +1,6 @@
 import { markdown } from "./markdown/md-render";
 import { fileRef, safePath } from "./markdown/file-ref";
-import type { Message, MessagePart, ModelRef, RunRecord, TurnStreamDelta } from "@windline/sdk";
+import type { Message, MessagePart, ModelRef, RunRecord, ToolResult, TurnStreamDelta } from "@windline/sdk";
 
 interface JobCompletion {
   messageId: string;
@@ -296,20 +296,7 @@ export function map(
         if (part.mediation) step.detail = part.mediation;
       } else if (part.type === "tool_result") {
         const step = stepForCall(turn, part.callId, part.name);
-        const output = contentText(part.content);
-        const command = commandText(step.input, step.toolName);
-        step.output = [command, output].filter(Boolean).join(command && output ? "\n\n" : "");
-        step.resultSeen = true;
-        if (part.cancelled) step.detail = "Cancelled";
-        else if (part.isError || part.errorCode) {
-          step.detail = part.errorCode ?? "Failed";
-          step.failed = true;
-        }
-        const exit = findExitCode(output);
-        if (exit !== undefined) step.exit = exit;
-        const diff = outputDiffSummary(output);
-        if (diff) step.diff = diffLabel(diff);
-        extractChangedFiles(output, registerFile);
+        applyToolResult(step, part, registerFile);
       }
     }
   }
@@ -479,20 +466,7 @@ function applyLiveDeltas(
       step.detail = delta.mediation;
     } else if (delta.type === "tool_call_end") {
       const step = stepForCall(turn, delta.callId, delta.toolName, undefined, delta.toolProvider);
-      const output = contentText(delta.result.content);
-      const command = commandText(step.input, step.toolName);
-      step.output = [command, output].filter(Boolean).join(command && output ? "\n\n" : "");
-      step.resultSeen = true;
-      if (delta.result.cancelled) step.detail = "Cancelled";
-      else if (delta.result.isError || delta.result.errorCode) {
-        step.detail = delta.result.errorCode ?? "Failed";
-        step.failed = true;
-      }
-      const exit = findExitCode(output);
-      if (exit !== undefined) step.exit = exit;
-      const diff = outputDiffSummary(output);
-      if (diff) step.diff = diffLabel(diff);
-      extractChangedFiles(output, registerFile);
+      applyToolResult(step, delta.result, registerFile);
     } else if (delta.type === "usage") {
       turn.usage = { ...delta.usage };
     } else if (delta.type === "compaction") {
@@ -528,8 +502,18 @@ function appendNotice(turn: MutableTurn, level: "info" | "warn" | "error", text:
   turn.blocks.push({ p: "> **" + label + ":** " + text });
 }
 
-function contentText(parts: Extract<MessagePart, { type: "tool_result" }>["content"]): string {
-  return parts
+function applyToolResult(
+  step: MutableStep,
+  result: ToolResult,
+  registerFile: (path: unknown, diff?: string, produced?: boolean) => void,
+): void {
+  step.resultSeen = true;
+  if (result.cancelled) step.detail = "Cancelled";
+  else if (result.isError || result.errorCode) {
+    step.detail = result.errorCode ?? "Failed";
+    step.failed = true;
+  }
+  const output = result.content
     .map((part) => {
       if (part.type === "text") return part.text;
       if (part.type === "resource") return part.text ?? "Resource: " + part.uri;
@@ -537,6 +521,34 @@ function contentText(parts: Extract<MessagePart, { type: "tool_result" }>["conte
     })
     .filter(Boolean)
     .join("\n");
+  if (step.toolName === "tool_search" && isRecord(step.input) && typeof step.input.query === "string") {
+    step.output = ["Query: " + step.input.query, toolSearchMatches(output)].filter(Boolean).join("\n\n");
+    return;
+  }
+  step.output = [commandText(step.input, step.toolName), output].filter(Boolean).join("\n\n");
+  const exit = findExitCode(output);
+  if (exit !== undefined) step.exit = exit;
+  const diff = outputDiffSummary(output);
+  if (diff) step.diff = diffLabel(diff);
+  extractChangedFiles(output, registerFile);
+}
+
+// Live results include schemas. History keeps just the names and truncation flag.
+function toolSearchMatches(output: string): string {
+  let result: unknown;
+  try {
+    result = JSON.parse(output);
+  } catch {
+    return output; // Search errors are plain text.
+  }
+  if (!isRecord(result) || !Array.isArray(result.tools) || typeof result.truncated !== "boolean") return output;
+  const names: string[] = [];
+  for (const tool of result.tools) {
+    if (!isRecord(tool) || typeof tool.name !== "string") return output;
+    names.push(tool.name);
+  }
+  if (result.truncated) names.push("More matches omitted.");
+  return names.join("\n") || "No matching tools.";
 }
 
 function commandText(input: unknown, name = ""): string {
@@ -560,6 +572,7 @@ function commandText(input: unknown, name = ""): string {
 
 function toolLabel(name: string): string {
   const normalized = normalizeToolName(name).replace(/[^a-z0-9]+/g, "_");
+  if (normalized === "tool_search") return "Search tools";
   if (normalized === "attach") return "Attach files";
   if (/(exec|command|shell|terminal|run)/.test(normalized)) return "Run command";
   if (/(patch|edit|write|create|delete|file_change)/.test(normalized)) return "Edit files";
