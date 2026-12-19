@@ -43,6 +43,46 @@ test("an options refresh at the same revision preserves unsaved changes", async 
   expect(record.description.options.models[0].value).toBe("new");
 });
 
+test("opening a plugin form triggers one request even when the busy state redraws synchronously", async () => {
+  const { run, record, requests } = editor(1);
+  run(`
+    settingsInitialized = true;
+    page.description = null;
+    page.draft = {};
+    settingsRecords.set(page.provider, page);
+    state.route = { view: "settings", page: page.pageId };
+    function render() { settingsSync(state.route); }
+    render();
+  `);
+  await record.refreshing;
+  expect(requests).toEqual(["describe"]);
+  expect(record.description.plugin).toBe("agent");
+});
+
+test("invalid edits keep the draft available to correct, while revision conflicts require a refresh", async () => {
+  const { record, run } = editor(1);
+  await run(`
+    api = async () => { throw Object.assign(new Error("Choose a model."), { status: 400 }); };
+    settingsSave(page);
+  `);
+  expect(record.error).toBe("Choose a model.");
+  expect(record.draft.model).toBe("mine");
+  expect(record.stale).toBe(false);
+  await run(`
+    api = async () => { throw Object.assign(new Error("Another change was saved."), { status: 409 }); };
+    settingsSave(page);
+  `);
+  expect(record.stale).toBe(true);
+  expect(record.draft.model).toBe("mine");
+});
+
+test("a missing choice stays selected until the user replaces or resets it", () => {
+  const { run } = editor(1);
+  const html = run(`settingsSelectControl("model", [{ value: "new", label: "New" }], "old", "", "", "", false)`);
+  expect(html).toContain('selected disabled');
+  expect(html).toContain("Unavailable · old");
+});
+
 test("an action grant works on a read-only form and structured options compare by value", () => {
   const { run } = editor(1);
   const button = run(`
