@@ -1180,9 +1180,9 @@ try {
     await touch.screenshot({ path: join(output, "mobile-choices.png") });
     await touch.keyboard.press("Escape");
     await touch.waitForSelector(".choice-menu", { state: "detached" });
-    const mobileEffort = touch.locator('[data-setting-id="defaultModel"] select:has(option[value="xhigh"])');
+    const mobileEffort = touch.locator('[data-setting-id="defaultModel"] select');
     await mobileEffort.tap();
-    await touch.locator(".choice-menu").getByRole("option", { name: "high", exact: true }).tap();
+    await touch.locator(".choice-menu").getByRole("option", { name: / · high · Fast$/ }).tap();
     const mobileBar = touch.locator(".settings-save-bar");
     await mobileBar.waitFor();
     assert.equal(await mobileBar.getByRole("status").innerText(), "1 unsaved change");
@@ -1199,7 +1199,7 @@ try {
     await mobileBar.getByRole("button", { name: "Discard" }).tap();
     await mobileBar.waitFor({ state: "detached" });
     assert.equal(await scroll.evaluate(el => el.scrollTop), beforeDiscard);
-    assert.equal(await mobileEffort.inputValue(), "medium");
+    assert.equal(JSON.parse(await mobileEffort.inputValue()).effort, "medium");
   } finally {
     await phone.close();
   }
@@ -1301,7 +1301,8 @@ try {
   const formLayout = () => page.locator(".settings-input").evaluateAll(rows => rows.map(row => [row.offsetTop, row.offsetHeight]));
   const cleanLayout = await formLayout();
   assert.equal(await page.locator(".settings-panel").count(), 4);
-  for (const id of ["discovery", "customModels", "hiddenModels", "summarizerModel", "hiddenTools", "autoApproveTools"]) {
+  assert.equal(await page.locator('[data-setting-id="autoApproveTools"]').count(), 0);
+  for (const id of ["discovery", "modelCatalog", "hiddenModels", "summarizerModel", "hiddenTools"]) {
     assert.equal(await page.locator(`[data-setting-id="${id}"]`).count(), 1);
   }
   await page.locator('[data-settings-input="queueMode"]').click();
