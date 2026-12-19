@@ -5,6 +5,9 @@ import { relative, resolve, isAbsolute, sep } from "node:path";
 // Missing and out-of-scope paths must be indistinguishable to the browser.
 export class PreviewPathError extends Error {}
 
+// Only these messages are safe to forward after verifying the opened path.
+export class PreviewFileError extends Error {}
+
 export function inside(root: string, path: string) {
   const part = relative(root, path);
   return part !== ".." && !part.startsWith(".." + sep) && !isAbsolute(part);
@@ -42,20 +45,23 @@ export async function readPreview(
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await handle.stat();
-    if (
-      !stat.isFile() ||
-      stat.nlink !== 1 ||
-      stat.size > 1_048_576 ||
-      (await realpath("/proc/self/fd/" + handle.fd)) !== file
-    )
-      throw new Error("File unavailable");
+    if ((await realpath("/proc/self/fd/" + handle.fd)) !== file) throw new Error("File unavailable");
+    if (!stat.isFile()) throw new PreviewFileError("The viewer can only open regular files.");
+    if (stat.nlink !== 1)
+      throw new PreviewFileError("This file has multiple hard links. Open a standalone copy to preview it.");
+    if (stat.size > 1_048_576) throw new PreviewFileError("This file exceeds the 1 MiB preview limit.");
     const buf = Buffer.alloc(stat.size);
     const { bytesRead } = await handle.read(buf);
     if (bytesRead !== stat.size) throw new Error("Incomplete read");
     const type = imageType(path, buf);
     if (type) return { image: `data:${type};base64,${buf.toString("base64")}` };
-    if (buf.includes(0)) throw new Error("Cannot preview file");
-    return { text: new TextDecoder("utf-8", { fatal: true }).decode(buf) };
+    const unsupported = "The viewer supports UTF-8 text and PNG, JPEG, GIF, WebP or SVG images.";
+    if (buf.includes(0)) throw new PreviewFileError(unsupported);
+    try {
+      return { text: new TextDecoder("utf-8", { fatal: true }).decode(buf) };
+    } catch {
+      throw new PreviewFileError(unsupported);
+    }
   } finally {
     await handle.close();
   }

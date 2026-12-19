@@ -3,7 +3,7 @@ import type { AgentScope, PluginContext, SessionState } from "@windline/sdk";
 import { z } from "zod";
 import type { Events } from "./events";
 import { historyReader } from "./history";
-import { PreviewPathError, readPreview } from "./files";
+import { PreviewFileError, PreviewPathError, readPreview } from "./files";
 
 const readHistory = historyReader();
 const id = z.string().min(1).max(512);
@@ -249,7 +249,8 @@ export async function dispatch(
       return readPreview(roots, p.workspaceDir, path, ctx.config.restrictFilesToWorkspace !== false).catch((error) => {
         if (error instanceof PreviewPathError)
           throw new ClientError("File not found in the allowed folders. Check the path in the link.");
-        throw new ClientError("Cannot preview this file. Check workspace access, file size and format.");
+        if (error instanceof PreviewFileError) throw new ClientError(error.message);
+        throw new ClientError("Cannot read this file. Check the server’s file access and preview settings.");
       });
     }
     default:

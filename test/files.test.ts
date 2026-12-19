@@ -18,12 +18,15 @@ test.skipIf(process.platform !== "linux")(
       await link(join(home, "private"), join(work, "alias"));
       expect(await readPreview([home], work, "hello")).toEqual({ text: "some text" });
       await writeFile(join(work, "invalid.png"), Buffer.from([0, 1, 2]));
+      await writeFile(join(work, "invalid.txt"), Buffer.from([0xff]));
       await writeFile(join(work, "large.gif"), Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(1_048_576)]));
       await writeFile(join(home, "outside.png"), Buffer.from("89504e470d0a1a0a", "hex"));
-      for (const path of [
-        "invalid.png", "large.gif", "out/outside.png", "../private", join(home, "private"),
-        "out/private", "alias", "binary", ".",
-      ])
+      for (const path of ["binary", "invalid.png", "invalid.txt"])
+        await expect(readPreview([home], work, path)).rejects.toThrow("UTF-8 text");
+      await expect(readPreview([home], work, "large.gif")).rejects.toThrow("1 MiB");
+      await expect(readPreview([home], work, ".")).rejects.toThrow("regular files");
+      await expect(readPreview([home], work, "alias")).rejects.toThrow("multiple hard links");
+      for (const path of ["out/outside.png", "../private", join(home, "private"), "out/private"])
         await expect(readPreview([home], work, path)).rejects.toThrow();
       await expect(readPreview([], work, "hello")).rejects.toThrow();
       await expect(readPreview([work + "2"], work, "hello")).rejects.toThrow();
@@ -47,6 +50,8 @@ test.skipIf(process.platform !== "linux")("loose workspace scope still enforces 
     await writeFile(shared, "shared");
     await writeFile(join(other, "private"), "private");
     await symlink(other, join(library, "escape"));
+    await link(join(other, "private"), join(library, "LICENSE"));
+    await expect(readPreview([root], work, join(library, "LICENSE"), false)).rejects.toThrow("multiple hard links");
 
     expect(await readPreview([root], library, "format.ts")).toEqual({ text: "shared" });
     await expect(readPreview([root], work, shared)).rejects.toThrow("Outside workspace");

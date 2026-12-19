@@ -11,7 +11,7 @@ import type {
 } from "@windline/sdk";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { link, writeFile } from "node:fs/promises";
 import { inferenceModel } from "./inference";
 import { installation } from "./installation";
 
@@ -92,6 +92,13 @@ test("Core, localauth, UI and Agent exchange delegated messages, files and setti
     const sessionId = session.id;
     await writeFile(join(workspaceDir, "notes.md"), "Hello");
     expect(await call("file", { sessionId, path: "notes.md" })).toEqual({ text: "Hello" });
+    await writeFile(join(site.home, "license.txt"), "License text");
+    await link(join(site.home, "license.txt"), join(workspaceDir, "LICENSE"));
+    const blocked = await post("file", { sessionId, path: "LICENSE" });
+    expect(blocked.status).toBe(400);
+    expect(await blocked.json()).toEqual({
+      error: "This file has multiple hard links. Open a standalone copy to preview it.",
+    });
     for (const path of [join(workspaceDir, "missing.md"), "../config.toml", "../missing.md"]) {
       const result = await post("file", { sessionId, path });
       expect(result.status).toBe(400);
