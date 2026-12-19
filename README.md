@@ -45,6 +45,7 @@ The setup command grants project management, session creation, model discovery a
 
 - `--native-tools` grants `inference.native_tools.use`. Both operator configuration switches above are also required.
 - `--settings` grants read and write access to shared Agent and selected provider settings. Changes can affect other users.
+- `--context-settings` separately grants read and write access to the installed Windline Context plugin. This includes the shared persona, instruction patterns and compaction threshold. Grant it only to trusted operators. Agent also needs `context.prompt.read` on its service account as described in the Context setup instructions.
 - `--browse` allows listing directory names within `projectRoots`, falling back to `fileRoots` and then the server account’s home directory. Set narrow roots on shared systems. Manual path entry works without this grant.
 - `--files` independently grants the file viewer access inside configured file roots. Omit it to keep disk reads disabled for a new account.
 

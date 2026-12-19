@@ -79,7 +79,7 @@ async function linkDependencies(pluginDirectory: string, repository: string): Pr
   await symlink(dependencies, join(pluginDirectory, "node_modules"), "dir");
 }
 
-async function writeSiblingPlugin(home: string, repositoryName: "agent" | "localauth" | "ui" | "codex"): Promise<void> {
+async function writeSiblingPlugin(home: string, repositoryName: "context" | "agent" | "localauth" | "ui" | "codex"): Promise<void> {
   const repository = join(root, repositoryName);
   const sourceManifest = JSON.parse(await readFile(join(repository, "windline.json"), "utf8")) as {
     name: string;
@@ -200,7 +200,7 @@ async function enrollLocalUser(home: string, userId: string, username: string, p
  * Creates an isolated local install with the real sibling plugins and test-only
  * inference. The home and credentials live until close() removes the fixture.
  */
-export async function installation(network: TestListener = {}, codex?: CodexFixture): Promise<Installation> {
+export async function installation(network: TestListener = {}, codex?: CodexFixture, withContext = false): Promise<Installation> {
   const home = await mkdtemp(join(tmpdir(), "windline-ui-installation-"));
   let activeCore: Core | undefined;
   try {
@@ -211,6 +211,7 @@ export async function installation(network: TestListener = {}, codex?: CodexFixt
     await Promise.all([
       writeSiblingPlugin(home, "localauth"),
       writeSiblingPlugin(home, "agent"),
+      ...(withContext ? [writeSiblingPlugin(home, "context")] : []),
       writeSiblingPlugin(home, "ui"),
       codex ? writeSiblingPlugin(home, "codex") : writeInferencePlugin(home),
     ]);

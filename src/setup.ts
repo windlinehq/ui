@@ -1,10 +1,11 @@
 import { agentPermissions, inferencePermissions, settingsPermissions, type PluginRunInvocation } from "@windline/sdk";
 
-const usage = `windline plugin ui setup <user-id> <inference-provider> [--native-tools] [--settings] [--browse] [--files]
+const usage = `windline plugin ui setup <user-id> <inference-provider> [--native-tools] [--settings] [--context-settings] [--browse] [--files]
 
 Grant local project and chat access to an existing Core account.
 --native-tools  Allow the user and Agent to use native provider tools. Requires separate config opt-ins.
 --settings      Manage shared Agent and selected provider settings.
+--context-settings  Manage shared Windline Context instructions and budgets.
 --browse        List folder names under project roots, file roots or the server home.
 --files         Read files within configured UI roots.`;
 
@@ -16,7 +17,7 @@ export function setup({ args, context, token }: PluginRunInvocation): number {
   }
   const [command, user, provider, ...flags] = args;
   if (command !== "setup" || !user || !provider ||
-      flags.some((flag) => !["--native-tools", "--settings", "--browse", "--files"].includes(flag))) {
+      flags.some((flag) => !["--native-tools", "--settings", "--context-settings", "--browse", "--files"].includes(flag))) {
     console.error(usage);
     return 2;
   }
@@ -52,6 +53,12 @@ export function setup({ args, context, token }: PluginRunInvocation): number {
       if (scopes.providers("settings@1").includes(name))
         account.push(settingsPermissions.read(name), settingsPermissions.write(name));
     }
+  }
+
+  if (flags.includes("--context-settings")) {
+    if (!scopes.providers("settings@1").includes("windline-context"))
+      throw new Error("Install a version of Windline Context that provides settings first.");
+    account.push(settingsPermissions.read("windline-context"), settingsPermissions.write("windline-context"));
   }
 
   const grants = [[service, chat], [issuer, account], [user, account]] as const;

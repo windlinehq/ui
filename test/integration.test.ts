@@ -10,6 +10,7 @@ import type {
   SessionState,
 } from "@windline/sdk";
 import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { inferenceModel } from "./inference";
 import { installation } from "./installation";
@@ -255,3 +256,24 @@ test("setup respects explicit group denials without leaving partial grants", asy
     await site.close();
   }
 }, 15000);
+
+test.skipIf(!existsSync(join(import.meta.dir, "../../context/src/index.ts")))(
+  "Context settings require an explicit grant for both the operator and local issuer", async () => {
+    const site = await installation({}, undefined, true);
+    try {
+      const { permissions } = site.core;
+      const access = (userId: string) => ["read", "write"].map(op =>
+        permissions.check({ userId, permission: `settings.providers.windline-context.${op}` }).allowed);
+      const issuer = "localauth-issuer";
+      expect(access(site.userId)).toEqual([false, false]);
+      expect(access(issuer)).toEqual([false, false]);
+      expect(await site.core.runPlugin("windline-ui", [
+        "setup", site.userId, "windline-test-inference", "--context-settings",
+      ])).toBe(0);
+      expect(access(site.userId)).toEqual([true, true]);
+      expect(access(issuer)).toEqual([true, true]);
+    } finally {
+      await site.close();
+    }
+  }, 15000,
+);
