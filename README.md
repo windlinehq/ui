@@ -74,7 +74,7 @@ Open [Windline](http://127.0.0.1:7418/), sign in and add a project. The composer
 
 ### Approval behavior
 
-Choose an approval mode beside the model picker. New sessions default to Manual. Only the owner can change the mode, and only while the session is idle. The choice persists for that session.
+The composer shows the approval mode for a new session beside the model picker. It starts in Manual unless an operator changes **Default approval mode** in **Settings → Windline Agent → Tools and approvals**. That default applies to all users. Pick a different mode in the composer to override it for one session. Existing sessions keep their saved mode, and forks start in Manual. Only the owner can change a session's mode while it is idle.
 
 - **Manual** asks about each tool approval request.
 - **Auto** approves exact matches on the operator's allowlist and asks about everything else.

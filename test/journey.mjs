@@ -1401,6 +1401,10 @@ try {
   assert.equal(await fast.getAttribute("aria-pressed"), "true");
   await page.waitForSelector(".settings-save-bar");
   assert.equal(await page.locator(".settings-save-bar [role=status]").innerText(), "2 unsaved changes");
+  const defaultApprovals = page.locator('[data-settings-input="defaultApprovalMode"]');
+  assert.equal(JSON.parse(await defaultApprovals.inputValue()), "manual");
+  await defaultApprovals.click();
+  await page.locator(".choice-menu").getByRole("option", { name: /^auto$/i }).click();
   await shot("unsaved");
   assert.equal(await page.locator('[data-settings-clear],[data-settings-field-clear]').count(), 0);
   assert.deepEqual(await formLayout(), cleanLayout);
@@ -1413,10 +1417,13 @@ try {
   assert.equal(JSON.parse(await effort.inputValue()), "high");
   assert.equal(await fast.getAttribute("aria-pressed"), "true");
   assert.equal(JSON.parse(await page.locator('[data-settings-input="queueMode"]').inputValue()), "interrupt");
+  assert.equal(JSON.parse(await defaultApprovals.inputValue()), "auto");
   await page.goBack();
   await page.goBack();
   await page.waitForSelector("#input");
   assert.equal(await page.locator("#input").inputValue(), "My draft");
+  await page.waitForFunction(() => newApprovalMode() === "auto");
+  assert.equal(await page.locator("[data-act=approval]").getAttribute("data-approval"), "restricted");
   const usageLine = page.locator(".reply-meta + .reply-usage");
   await usageLine.waitFor();
   assert.doesNotMatch(await usageLine.innerText(), /\btokens\b/i);
@@ -1498,6 +1505,12 @@ try {
   await page.getByRole("button", { name: "Actions for Inspect service (fork)" }).click();
   await page.getByRole("menuitem", { name: "Remove parent" }).click();
   await page.locator(".list > .srow").filter({ hasText: "(fork)" }).waitFor();
+  await click(".bar h1 > .crumb");
+  await page.waitForSelector('.landing [data-act=approval][data-approval="auto"]');
+  await page.locator("#input").fill("Use the configured approval mode");
+  await click(".send");
+  await page.waitForSelector(".reply > .prose");
+  assert.equal(createdSessions.at(-1)?.approvalMode, "auto");
   await click("[data-act=account]");
   await click("[data-act=sign-out]");
   await page.waitForSelector("#signin-form");

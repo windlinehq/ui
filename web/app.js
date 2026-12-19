@@ -34,7 +34,7 @@ const state = {
   newModel: emptyModel,
   newEffort: "High",
   fast: false,
-  approvalMode: "manual",
+  defaultApprovalMode: "manual",
   viewer: WindlineViewer.create(),
   openTraces: new Map(),
   openGroups: new Map(),
@@ -53,6 +53,7 @@ const APPROVAL_MODES = [
   { id: "restricted", name: "Restricted" },
 ];
 const approvalMode = (id) => APPROVAL_MODES.find((item) => item.id === id) || APPROVAL_MODES[0];
+const newApprovalMode = () => state.approvalOverride?.mode ?? state.defaultApprovalMode;
 
 const harness = (id) => HARNESS_MAP.get(id);
 const model = ([h, m]) => MODEL_MAP.get(h)?.get(m);
@@ -179,8 +180,8 @@ function render(opts = {}) {
     if (prev?.id !== r.id) state.viewer = WindlineViewer.create();
   }
   state.route = r;
+  if (r.view === "new" && state.approvalOverride?.project !== state.project) delete state.approvalOverride;
   if (r.view === "new" && state.modelProject !== state.project) {
-    state.approvalMode = "manual";
     state.modelProject=state.project;
     state.newModel=defaultModel();
     state.modelChosen=false;
@@ -698,7 +699,7 @@ function approvalControl(s, dkey, busy) {
   const owner = !s || s.ownerUserId === WindlineAuth.userId;
   const mode = s && !owner
     ? (s.approvalMode === "restricted" ? "restricted" : "manual")
-    : s?.approvalMode || state.approvalMode;
+    : s?.approvalMode || newApprovalMode();
   const choice = approvalMode(mode);
   const blocked = busy || sending.has(dkey) || (s && (!owner || approvalChanges.has(s.id) || s.interactions?.length));
   const title = !owner ? `Shared session runs use ${choice.name} approvals` : busy || s?.interactions?.length ? "Approval mode can change when the session is idle" : "Approval behavior";
@@ -710,7 +711,7 @@ function approvalControl(s, dkey, busy) {
 
 async function changeApprovalMode(s, mode) {
   if (!s) {
-    state.approvalMode = mode;
+    state.approvalOverride = { project: state.project, mode };
     render();
     return;
   }
@@ -734,7 +735,7 @@ function approvalPicker(t) {
   const s = session(state.route?.id);
   const owner = !s || s.ownerUserId === WindlineAuth.userId;
   if (s && !owner) return;
-  const current = s?.approvalMode || state.approvalMode;
+  const current = s?.approvalMode || newApprovalMode();
   const rows = APPROVAL_MODES.map((item) => `<button class="mi approval-option" role="menuitemradio" aria-checked="${item.id === current}" data-mode="${item.id}">
     <span class="grow">${esc(item.name)}</span>${icon("check", "ck")}
   </button>`).join("");

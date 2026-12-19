@@ -124,7 +124,7 @@ function updateSession(raw) {
 let workspaceGeneration = 0;
 async function refreshWorkspace({ progressive = false } = {}) {
   const generation = ++workspaceGeneration;
-  let cursor,
+  let cursor, defaultApprovalMode,
     first = true;
   const found = [];
   const fetchPage = async () => {
@@ -136,6 +136,7 @@ async function refreshWorkspace({ progressive = false } = {}) {
       installPluginBrands(brands);
       const before = modelDefaults();
       state.canBrowseProjects = page.canBrowseProjects;
+      defaultApprovalMode = approvalMode(page.defaultApprovalMode).id;
       PROJECTS.splice(0, PROJECTS.length, ...page.projects.map((p) => ({ ...p, path: p.workspaceDir })));
       if (!project(state.project).id) state.project = PROJECTS[0]?.id || "";
       catalog(page.models);
@@ -150,15 +151,16 @@ async function refreshWorkspace({ progressive = false } = {}) {
   if (generation !== workspaceGeneration) return;
   const complete = async () => {
     while (cursor && generation === workspaceGeneration) await fetchPage();
-    if (generation === workspaceGeneration) applyWorkspace(found);
+    if (generation === workspaceGeneration) applyWorkspace(found, defaultApprovalMode);
   };
   if (progressive && cursor && !location.hash.startsWith("#/s/")) {
-    applyWorkspace(found);
+    applyWorkspace(found, defaultApprovalMode);
     void complete().catch(report);
   } else await complete();
 }
 
-function applyWorkspace(found) {
+function applyWorkspace(found, defaultApprovalMode) {
+  state.defaultApprovalMode = defaultApprovalMode;
   state.sessions = found.map(updateSession);
   const seen = new Set(state.sessions.map((s) => s.id));
   for (const id of sessionsById.keys()) if (!seen.has(id)) forget(id);

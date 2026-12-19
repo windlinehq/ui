@@ -66,7 +66,8 @@ async function submit() {
   }
   const focus = document.activeElement === input;
   const projectId = state.project;
-  const draftApprovalMode = state.approvalMode;
+  // Keep the mode shown at submit time even if settings change during an upload.
+  const draftApprovalMode = newApprovalMode();
   const chosen = modelRef(ref, state.newEffort, state.fast);
   sending.add(key);
   syncSend();
@@ -79,7 +80,7 @@ async function submit() {
         files[0].name + (files.length > 1 ? " and " + (files.length - 1) + " more" : "");
       created = await api("createSession", { projectId, title, model: chosen, approvalMode: draftApprovalMode });
       state.sessions.unshift(updateSession(created));
-      if (state.project === projectId) state.approvalMode = "manual";
+      if (state.approvalOverride?.project === projectId) delete state.approvalOverride;
     }
     const sessionId = s?.id || created.id;
     const result = await api("sendMessage", {
@@ -371,7 +372,8 @@ let preserveDrafts = true;
 function clearWorkspace() {
   ChatNotifications.close();
   preserveDrafts = false;
-  state.approvalMode = "manual";
+  delete state.approvalOverride;
+  state.defaultApprovalMode = "manual";
   try {
     sessionStorage.removeItem("wl:workspace:" + WindlineAuth.userId);
   } catch {}

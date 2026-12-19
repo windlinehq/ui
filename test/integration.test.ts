@@ -76,7 +76,8 @@ test("Core, localauth, UI and Agent exchange delegated messages, files and confi
     }
     const project = await call<Project>("createProject", { name: "Docs", workspaceDir });
     const other = await call<Project>("createProject", { name: "Archive", workspaceDir });
-    const { models } = await call<{ models: ModelInfo[] }>("workspace");
+    const { models, defaultApprovalMode } = await call<{ models: ModelInfo[]; defaultApprovalMode: string }>("workspace");
+    expect(defaultApprovalMode).toBe("manual");
     expect(models.length).toBeGreaterThan(0);
     const available = models.find((item) => item.id === inferenceModel)!;
     const model = { provider: available.provider, model: available.id };
@@ -236,10 +237,18 @@ test("Core, localauth, UI and Agent exchange delegated messages, files and confi
     expect(invalid.status).toBe(400);
     expect(await invalid.text()).toContain("queueMode");
     const changed = await call<ConfigDescription>("config", {
-      method: "patch", plugin: provider, revision: current.revision, patch: { queueMode: "interrupt" },
+      method: "patch", plugin: provider, revision: current.revision,
+      patch: { queueMode: "interrupt", defaultApprovalMode: "auto" },
     });
     expect(changed.revision).toBeGreaterThan(current.revision);
     expect(changed.values.queueMode).toBe("interrupt");
+    expect(changed.values.defaultApprovalMode).toBe("auto");
+    site.core.permissions.revokeUserPermission(site.userId, "config.plugins.windline-agent.read");
+    const workspace = await call<{ defaultApprovalMode: string; sessions: Session[] }>("workspace");
+    expect(workspace.defaultApprovalMode).toBe("auto");
+    expect(workspace.sessions.find(s => s.id === sessionId)?.approvalMode).toBe("restricted");
+    const fresh = await call<Session>("createSession", { projectId: project.id, title: "After the change" });
+    expect(fresh.approvalMode).toBe("auto");
     await call("deleteSession", { sessionId: fork.id });
     await call("auth/logout");
     expect((await post("workspace")).status).toBe(401);

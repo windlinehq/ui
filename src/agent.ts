@@ -94,7 +94,10 @@ export async function dispatch(
         ...models.map(model => model.provider),
         ...(configPlugins ?? []),
       ]);
-      return { projects, models, plugins, sessions, canBrowseProjects, nextCursor: page.nextCursor };
+      return {
+        projects, models, plugins, sessions, canBrowseProjects, nextCursor: page.nextCursor,
+        defaultApprovalMode: page.defaultApprovalMode,
+      };
     }
     case "statuses": {
       const { sessionIds } = z.strictObject({ sessionIds: z.array(sid).max(20) }).parse(body);
