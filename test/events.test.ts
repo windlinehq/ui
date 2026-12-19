@@ -41,3 +41,42 @@ test("synchronous finish cannot leave a replayable active run", async () => {
     hub.close();
   }
 });
+
+test("only the owner gets status notices, without message text or duplicate tool notices", async () => {
+  const hub = new Events();
+  try {
+    const signal = new AbortController().signal;
+    const connect = (user: string) => {
+      const reader = hub.connect(user, () => true, signal).body!.getReader();
+      return async () => JSON.parse(new TextDecoder().decode((await reader.read()).value).slice(6));
+    };
+    const alice = connect("alice");
+    const bob = connect("bob");
+    await alice();
+    await bob();
+    function emit(event: string, kind: string, outcome?: string) {
+      hub.hook({
+        cancelled: false, cancels: [],
+        envelope: {
+          scope: "agent@1", emitter: "plugin:windline-agent", event,
+          data: { sessionId: "s", ownerUserId: "alice", kind, outcome, prompt: "private" },
+        },
+      });
+    }
+    const base = { type: "session", sessionId: "s" };
+    emit("AgentInteraction", "approval");
+    emit("RunEnded", "tool", "completed");
+    emit("RunEnded", "turn", "cancelled");
+    emit("RunEnded", "turn", "completed");
+    emit("RunEnded", "turn", "failed");
+    hub.send({ type: "ping" });
+    expect(await alice()).toEqual({ ...base, notice: "input" });
+    expect(await alice()).toEqual(base);
+    expect(await alice()).toEqual(base);
+    expect(await alice()).toEqual({ ...base, notice: "completed" });
+    expect(await alice()).toEqual({ ...base, notice: "failed" });
+    expect(await bob()).toEqual({ type: "ping" });
+  } finally {
+    hub.close();
+  }
+});

@@ -991,6 +991,8 @@ try {
   assert.equal(await follow.isChecked(), true);
   await page.locator('label[for="local-setting-autoScroll"]').click();
   assert.equal(await follow.isChecked(), false);
+  assert.equal(await page.locator("#local-setting-notificationSounds").isChecked(), false);
+  assert.equal(await page.locator("#local-setting-desktopNotifications").isChecked(), false);
   await shot("chat-settings");
   await click('.set-nav a[href="#/settings/appearance"]');
   await page.waitForSelector("#local-setting-chatFontSize");

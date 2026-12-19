@@ -140,6 +140,7 @@ Click a workspace link in a reply to preview the file. Links such as `src/auth.t
 - Open **Worked** to review commentary and tool calls in order. Consecutive calls and reasoning share a collapsed row. Expand it to inspect individual steps. **Settings → Chat → Collapse the agent’s work** controls whether completed turns start folded.
 - Turn on **Settings → Chat → Show token usage** to see provider-reported counts beneath each reply’s model name. This preference defaults to off and stays in this browser.
 - **Settings → Chat → Auto-scroll** follows replies at the bottom of the conversation. Turn it off to hold your position while a reply arrives. You can still jump to the latest message.
+- **Settings → Chat → Notifications** offers sounds and desktop alerts for completed or failed replies and requests for input. Both default to off and require an open Windline tab. Desktop alerts require browser permission and appear only while you’re away from that chat. They omit conversation text. After a reload, click or press a key to enable sound playback.
 - **Settings → Appearance → Reading** changes chat and code font sizes and the width of the conversation and composer. These preferences stay in this browser.
 - Some settings take effect immediately. When a provider stages changes, use the floating bar to save or discard them before reloading. Preserving unsaved changes across restart depends on the provider. A conflict, an expired session, or an uncertain action result requires reviewing the latest state. Mutations are never automatically replayed.
 

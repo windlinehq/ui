@@ -111,10 +111,12 @@ export class Events {
     if (envelope.scope === "settings@1")
       return this.send({ type: "settings", provider: envelope.emitter.replace(/^plugin:/, "") });
     if (envelope.scope === "core") return this.send({ type: "sync" });
-    const { sessionId, ownerUserId, runId } = envelope.data as {
+    const { sessionId, ownerUserId, runId, kind, outcome } = envelope.data as {
       sessionId?: string;
       ownerUserId: string;
       runId?: string;
+      kind?: string;
+      outcome?: string;
     };
     if (!ownerUserId) return;
     if (envelope.event === "TurnDelta") {
@@ -122,8 +124,12 @@ export class Events {
       return;
     }
     if (envelope.event === "RunEnded" && runId) this.active.delete(runId);
+    let notice: "input" | "completed" | "failed" | undefined;
+    if (envelope.event === "AgentInteraction") notice = "input";
+    if (envelope.event === "RunEnded" && kind === "turn" && (outcome === "completed" || outcome === "failed"))
+      notice = outcome;
     this.send(
-      { type: sessionId && envelope.event !== "SessionDelete" ? "session" : "workspace", sessionId },
+      { type: sessionId && envelope.event !== "SessionDelete" ? "session" : "workspace", sessionId, notice },
       ownerUserId,
     );
   }

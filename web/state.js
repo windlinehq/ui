@@ -341,6 +341,7 @@ function synchronize() {
 function handleEvent(event) {
   const id = event.sessionId;
   if (event.type === "ping") return;
+  if (id && event.notice) ChatNotifications.show(id, event.notice);
   if (event.type === "settings") {
     Settings.changed(event.provider);
     handleEvent({ type: "sync" });

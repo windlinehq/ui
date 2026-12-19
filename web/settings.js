@@ -6,6 +6,8 @@ var DEFAULT_SETTINGS = {
   sidebarLayout: "One-line",
   enterSends: true,
   autoScroll: true,
+  notificationSounds: false,
+  desktopNotifications: false,
   chatFontSize: "14px",
   codeFontSize: "12px",
   conversationWidth: "Standard",
@@ -39,6 +41,10 @@ const settingsLocalPages = {
         { key: "autoScroll", type: "toggle", label: "Auto-scroll", help: "Follow new replies while you’re at the bottom of the chat." },
         { key: "timeFormat", type: "select", label: "Time format", options: ["12-hour", "24-hour"] },
         { key: "enterSends", type: "toggle", label: "Send with Enter", help: "Shift+Enter starts a new line." },
+      ] },
+      { title: "Notifications", rows: [
+        { key: "notificationSounds", type: "toggle", label: "Notification sounds", help: "Play a sound when a reply finishes or the agent needs your input." },
+        { key: "desktopNotifications", type: "toggle", label: "Desktop notifications", help: "Show an alert when you’re away from the chat. Message text stays private." },
       ] },
       { title: "Sidebar", rows: [
         { key: "sidebarLayout", type: "segmented", label: "Session rows", help: "Show each session's time or status beside the title or on a second line.", options: ["One-line", "Two-line"] },

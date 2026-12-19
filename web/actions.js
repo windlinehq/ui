@@ -368,6 +368,7 @@ document.addEventListener("keydown", (e) => {
 
 let preserveDrafts = true;
 function clearWorkspace() {
+  ChatNotifications.close();
   preserveDrafts = false;
   state.approvalMode = "manual";
   try {

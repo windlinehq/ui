@@ -12,6 +12,7 @@ const scripts = [
   "theme-effects",
   "themes",
   "settings",
+  "notifications",
   "workspace",
   "children",
   "signin",

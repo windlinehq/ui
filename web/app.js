@@ -116,6 +116,7 @@ const ctxSize = m => m?.contextWindow;
 // ---------- render ----------
 
 const app = $("#app");
+if (window.Notification?.permission !== "granted") state.settings.desktopNotifications = false;
 applyReadingSettings(state.settings);
 
 // A phone keyboard can cover part of the layout viewport without resizing it.
@@ -1065,8 +1066,19 @@ document.addEventListener("click", (e) => {
   }
 });
 
-document.addEventListener("change", (e) => {
+document.addEventListener("change", async (e) => {
   const t = e.target;
+  if (t.dataset.key === "desktopNotifications") {
+    if (t.checked) {
+      t.disabled = true;
+      t.checked = await ChatNotifications.enableDesktop();
+      t.disabled = false;
+    } else ChatNotifications.close();
+  }
+  if (t.dataset.key === "notificationSounds" && t.checked && !ChatNotifications.unlockSound()) {
+    t.checked = false;
+    toast("Notification sounds are unavailable here.");
+  }
   if (t.dataset.key) {
     state.settings[t.dataset.key] = t.type === "checkbox" ? t.checked : t.type === "number" || t.type === "range" ? +t.value : t.value;
     if (t.dataset.key === "hideWork") state.openTraces.clear();
