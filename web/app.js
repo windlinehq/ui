@@ -955,7 +955,9 @@ document.addEventListener("click", (e) => {
     case "copy": {
       const turn = state.turns[sid]?.[+t.dataset.turn];
       const code = t.closest(".code-block")?.querySelector("pre > code");
-      const value = code?.textContent ?? t.dataset.text ?? (t.hasAttribute("data-prompt") ? turn.prompt : replyText(turn));
+      // Prism may normalize whitespace such as non-breaking spaces.
+      const source = code?.querySelector("wl-render")?.source ?? code?.textContent;
+      const value = source ?? t.dataset.text ?? (t.hasAttribute("data-prompt") ? turn.prompt : replyText(turn));
       if (!navigator.clipboard) toast("Clipboard access is unavailable.");
       else navigator.clipboard.writeText(value).then(()=>copied(t),()=>toast("Couldn’t copy text"));
       break;

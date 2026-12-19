@@ -28,6 +28,8 @@ function renderInlines(inlines: Inline[]): string {
         return escape(inline.text);
       case "code":
         return `<code class="inline">${escape(inline.text)}</code>`;
+      case "math":
+        return renderMath(inline.text, inline.display);
       case "link": {
         const label = renderInlines(inline.children);
         const href = escape(inline.href);
@@ -69,14 +71,45 @@ function renderTable(block: Extract<Block, { type: "table" }>): string {
   return `<div class="md-table"><table><thead>${row(block.head, "th")}</thead><tbody>${body}</tbody></table></div>`;
 }
 
+const alerts = {
+  note: ["Note", "circle-alert"],
+  tip: ["Tip", "zap"],
+  important: ["Important", "message-square"],
+  warning: ["Warning", "triangle-alert"],
+  caution: ["Caution", "hand"],
+};
+
+function renderMath(text: string, display: boolean): string {
+  return `<wl-render data-kind="${display ? "display" : "inline"}">${escape(text)}</wl-render>`;
+}
+
 const copyButton = '<button type="button" class="ibtn sm code-copy" data-act="copy" aria-label="Copy code" title="Copy code">' +
   '<svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>';
 
 function renderBlocks(blocks: Block[]): string {
   return blocks.map((block) => {
     switch (block.type) {
-      case "pre":
-        return `<div class="code-block"><pre><code>${escape(block.text)}</code></pre>${copyButton}</div>`;
+      case "pre": {
+        const source = escape(block.text);
+        const lang = block.language && escape(block.language);
+        const label = lang ? `<span class="code-language">${lang}</span>` : "";
+        const body = lang && source && block.text.length <= 32000
+          ? `<wl-render data-kind="code:${lang}">${source}</wl-render>` : source;
+        return `<div class="code-block">${label}<pre><code>${body}</code></pre>${copyButton}</div>`;
+      }
+      case "math":
+        return renderMath(block.text, true);
+      case "alert": {
+        const [title, icon] = alerts[block.kind];
+        const heading = `<div class="md-alert-title"><svg class="icon" aria-hidden="true"><use href="#i-${icon}"/></svg>${title}</div>`;
+        return `<aside class="md-alert md-${block.kind}">${heading}${renderBlocks(block.children)}</aside>`;
+      }
+      case "details":
+        return `<details class="md-details"${block.open ? " open" : ""}><summary>${renderInlines(block.summary)}</summary>${renderBlocks(block.children)}</details>`;
+      case "dl":
+        return "<dl>" + block.entries.map(({ term, definitions }) =>
+          `<dt>${renderInlines(term)}</dt>` + definitions.map(d => `<dd>${renderInlines(d)}</dd>`).join("")
+        ).join("") + "</dl>";
       case "h":
         return `<h${block.level} class="md-h md-h${block.level}">${renderInlines(block.children)}</h${block.level}>`;
       case "ul":

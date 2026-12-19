@@ -12,9 +12,15 @@ export interface ListItem {
   children: Block[];
 }
 
+export type AlertKind = "note" | "tip" | "important" | "warning" | "caution";
+
 export type Block =
   | { type: "p"; children: Inline[] }
-  | { type: "pre"; text: string }
+  | { type: "pre"; text: string; language?: string }
+  | { type: "math"; text: string }
+  | { type: "alert"; kind: AlertKind; children: Block[] }
+  | { type: "details"; open: boolean; summary: Inline[]; children: Block[] }
+  | { type: "dl"; entries: { term: Inline[]; definitions: Inline[][] }[] }
   | { type: "h"; level: number; children: Inline[] }
   | { type: "ul"; items: ListItem[] }
   | { type: "ol"; start: number; items: ListItem[] }
@@ -30,12 +36,18 @@ const QUOTE = /^ {0,3}>[ \t]?(.*)$/;
 const SETEXT_H1 = /^ {0,3}=+[ \t]*$/;
 const REF_DEF = /^ {0,3}\[([^\]]+)\]:[ \t]*(<[^<>]*>|\S+)(?:[ \t]+("[^"]*"|'[^']*'|\([^)]*\)))?[ \t]*$/;
 const FOOTNOTE_DEF = /^ {0,3}\[\^([^\]\s]+)\]:[ \t]*(.*)$/;
+const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i;
+const DEFINITION = /^ {0,3}:[ \t]+(\S.*)$/;
+const DETAILS = /^ {0,3}<details( open)?>\s*(.*)$/i;
+const DETAILS_END = /<\/details>\s*$/i;
+const DISPLAY = /^ {0,3}(\$\$|\\\[)(.*)$/;
 const TASK = /^\[([ xX])\](?:[ \t]+|$)/;
 const DELIM_CELL = /^:?-{1,}:?$/;
 
 interface Fence {
   ch: string;
   len: number;
+  language?: string;
   indent: number;
 }
 
@@ -44,7 +56,8 @@ function fenceOpen(line: string): Fence | null {
   if (m === null) return null;
   const ch = (m[2] as string)[0] as string;
   if (ch === "`" && (m[3] as string).includes("`")) return null;
-  return { ch, len: (m[2] as string).length, indent: (m[1] as string).length };
+  const language = /^([\w+.#-]{1,32})(?:\s|$)/.exec(m[3])?.[1].toLowerCase();
+  return { ch, language, len: (m[2] as string).length, indent: (m[1] as string).length };
 }
 
 function fenceCloses(line: string, f: Fence): boolean {
@@ -208,6 +221,39 @@ function parseList(
   return { block: first.ordered ? { type: "ol", start: first.num, items } : { type: "ul", items }, next: i };
 }
 
+// Pair disclosures in one scan. A reply can contain many unfinished openers
+// while streaming, and closing tags inside literal fences are just text.
+function disclosureEnds(lines: string[], start: number): Map<number, number> {
+  const ends = new Map<number, number>();
+  const stack: number[] = [];
+  let fence: Fence | null = null;
+  for (let i = start; i < lines.length; i++) {
+    const line = lines[i];
+    if (fence) {
+      if (fenceCloses(line, fence)) fence = null;
+      continue;
+    }
+    fence = fenceOpen(line);
+    if (fence) continue;
+    if (DETAILS.test(line)) stack.push(i);
+    if (stack.length && DETAILS_END.test(line)) ends.set(stack.pop()!, i);
+  }
+  return ends;
+}
+
+function displayMath(lines: string[], start: number, opening: RegExpExecArray) {
+  const end = opening[1] === "$$" ? "$$" : "\\]";
+  const body = [opening[2]];
+  let i = start;
+  while (!body[body.length - 1].trimEnd().endsWith(end)) {
+    const line = lines[++i]?.trim();
+    if (!line || (line !== end && DISPLAY.test(line)) || fenceOpen(line)) return;
+    body.push(lines[i]);
+  }
+  const text = body.join("\n").trimEnd().slice(0, -2).trim();
+  if (text) return { text, next: i + 1 };
+}
+
 function parseBlocks(lines: string[], ctx: MdContext, depth: number): Block[] {
   const blocks: Block[] = [];
   if (depth > MAX_DEPTH) {
@@ -215,6 +261,7 @@ function parseBlocks(lines: string[], ctx: MdContext, depth: number): Block[] {
     if (text !== "") blocks.push({ type: "p", children: parseInline(text, ctx) });
     return blocks;
   }
+  let details: Map<number, number> | undefined;
   let para: string[] = [];
   const paraText = (): string => para.join("\n").trimEnd();
   const flush = (): void => {
@@ -240,8 +287,10 @@ function parseBlocks(lines: string[], ctx: MdContext, depth: number): Block[] {
         body.push(stripIndent(lines[i] as string, fence.indent));
         i++;
       }
+      // Only highlight complete fences. Streaming fragments stay cheap plain text.
+      const language = i < lines.length && fence.language;
       i++;
-      blocks.push({ type: "pre", text: body.join("\n") });
+      blocks.push({ type: "pre", text: body.join("\n"), ...(language ? { language } : {}) });
       continue;
     }
 
@@ -253,6 +302,54 @@ function parseBlocks(lines: string[], ctx: MdContext, depth: number): Block[] {
       }
       while (body.length > 0 && (body[body.length - 1] as string).trim() === "") body.pop();
       blocks.push({ type: "pre", text: body.join("\n") });
+      continue;
+    }
+
+    const display = DISPLAY.exec(line);
+    if (display) {
+      const math = displayMath(lines, i, display);
+      if (math) {
+        flush();
+        blocks.push({ type: "math", text: math.text });
+        i = math.next;
+        continue;
+      }
+    }
+
+    const opening = DETAILS.exec(line);
+    if (opening) {
+      details ??= disclosureEnds(lines, i);
+      const end = details.get(i);
+      if (end !== undefined) {
+        flush();
+        const body = lines.slice(i, end + 1);
+        body[0] = opening[2];
+        body[body.length - 1] = body[body.length - 1].replace(DETAILS_END, "");
+        const first = body.findIndex(s => s.trim() !== "");
+        const summary = first < 0 ? null : /^\s*<summary>(.*?)<\/summary>(.*)$/i.exec(body[first]);
+        if (summary) body[first] = summary[2];
+        blocks.push({
+          type: "details", open: !!opening[1],
+          summary: parseInline(summary?.[1] || "Details", ctx, true),
+          children: parseBlocks(body, ctx, depth + 1),
+        });
+        i = end + 1;
+        continue;
+      }
+    }
+
+    if (para.length === 0 && DEFINITION.test(lines[i + 1] ?? "")) {
+      const entries = [];
+      do {
+        const term = parseInline(lines[i++].trim(), ctx);
+        const definitions: Inline[][] = [];
+        for (let m = DEFINITION.exec(lines[i] ?? ""); m; m = DEFINITION.exec(lines[i] ?? "")) {
+          definitions.push(parseInline(m[1], ctx));
+          i++;
+        }
+        entries.push({ term, definitions });
+      } while (lines[i]?.trim() && DEFINITION.test(lines[i + 1] ?? ""));
+      blocks.push({ type: "dl", entries });
       continue;
     }
 
@@ -289,7 +386,10 @@ function parseBlocks(lines: string[], ctx: MdContext, depth: number): Block[] {
         inner.push(m[1] as string);
         i++;
       }
-      blocks.push({ type: "quote", children: parseBlocks(inner, ctx, depth + 1) });
+      const kind = ALERT.exec(inner[0])?.[1].toLowerCase() as AlertKind | undefined;
+      if (kind) inner.shift();
+      const children = parseBlocks(inner, ctx, depth + 1);
+      blocks.push(kind ? { type: "alert", kind, children } : { type: "quote", children });
       continue;
     }
 

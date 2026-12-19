@@ -20,16 +20,84 @@
   color: var(--muted);
 }
 .prose blockquote > :last-child { margin-bottom: 0; }
+.prose kbd {
+  padding: 1px 5px;
+  font-size: .85em;
+  color: var(--text);
+  background: var(--sunken);
+  border-color: var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+}
+.prose mark {
+  color: inherit;
+  background: light-dark(#ffe991, #735919);
+  padding: 0 .12em;
+  border-radius: 3px;
+}
+.prose :is(sub, sup) { font-size: .75em; line-height: 0; }
+.prose dl { margin: 0 0 12px; }
+.prose dt { font-weight: 600; }
+.prose dd { margin: 2px 0 8px 18px; }
+.prose .md-details {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--line);
+}
+.prose .md-details summary { cursor: pointer; font-weight: 550; }
+.prose .md-details summary::marker { color: var(--faint); }
+.prose .md-details[open] > summary { margin-bottom: 8px; }
+.prose .md-alert {
+  border-left: 3px solid var(--alert-color);
+  margin: 0 0 14px;
+  padding: 2px 0 2px 14px;
+}
+.prose .md-note { --alert-color: light-dark(#1261bc, #73b6ff); }
+.prose .md-tip { --alert-color: light-dark(#167447, #68d696); }
+.prose .md-important { --alert-color: light-dark(#7040bd, #c4a3ff); }
+.prose .md-warning { --alert-color: light-dark(#946100, #ebba56); }
+.prose .md-caution { --alert-color: var(--danger); }
+.prose .md-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--alert-color);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.prose :is(.md-alert, .md-details) > :last-child { margin-bottom: 0; }
+.prose wl-render[data-kind="display"] {
+  display: block;
+  overflow-x: auto;
+  margin: 0 0 12px;
+  text-align: center;
+}
+.prose wl-render .katex-display { margin: .45em 0; }
+.prose wl-render .katex { font-size: 1.1em; white-space: normal; }
+
 .prose .code-block {
   position: relative;
   margin: 0 0 10px;
 }
+.prose .code-language {
+  position: absolute;
+  left: 13px;
+  top: 0;
+  font: 500 11.5px/36px var(--mono);
+  max-width: calc(100% - 55px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+.prose .code-block .code-language + pre { padding: 35px 0 0; }
+.prose .code-language + pre code { border-top: 1px solid var(--line); border-radius: 0; }
 .prose .code-copy {
   position: absolute;
   top: 6px;
   right: 6px;
   color: var(--faint);
-  opacity: 0;
+  opacity: .8;
   transition: opacity .15s;
 }
 .prose .code-block:hover .code-copy,

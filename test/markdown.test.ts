@@ -52,7 +52,7 @@ describe("parseMarkdown", () => {
     const blocks = parseMarkdown("before\n```ts\nconst x = 1;\n```\nafter");
     expect(blocks).toEqual([
       { type: "p", children: [{ type: "text", text: "before" }] },
-      { type: "pre", text: "const x = 1;" },
+      { type: "pre", language: "ts", text: "const x = 1;" },
       { type: "p", children: [{ type: "text", text: "after" }] },
     ]);
   });
@@ -317,7 +317,7 @@ const para = (...children: Inline[]): Block => ({ type: "p", children });
 
 describe("code fences", () => {
   test("tilde fences, longer closers and indented fences", () => {
-    expect(parseMarkdown("~~~js\nx\n~~~")).toEqual([{ type: "pre", text: "x" }]);
+    expect(parseMarkdown("~~~js\nx\n~~~")).toEqual([{ type: "pre", language: "js", text: "x" }]);
     expect(parseMarkdown("````\n```\ninner\n```\n````")).toEqual([{ type: "pre", text: "```\ninner\n```" }]);
     expect(parseMarkdown("  ```\n  a\n   b\n  ```")).toEqual([{ type: "pre", text: "a\n b" }]);
   });
@@ -636,9 +636,8 @@ describe("footnotes", () => {
 });
 
 describe("safety and limits", () => {
-  test("raw html, math and unsafe destinations stay literal text", () => {
+  test("unknown HTML and unsafe destinations stay literal text", () => {
     expect(parseMarkdown("<br> <b>x</b>")).toEqual([para(t("<br> <b>x</b>"))]);
-    expect(parseMarkdown("$x^2$ and $$y$$")).toEqual([para(t("$x^2$ and $$y$$"))]);
     expect(parseMarkdown("[x](vbscript:y) [z](data:text/html,a)")).toEqual([
       para(t("[x](vbscript:y) [z](data:text/html,a)")),
     ]);
@@ -672,7 +671,7 @@ describe("transcript Markdown", () => {
     expect(html.match(/aria-label="Copy code"/g)).toHaveLength(3);
     expect(html).toContain('<code class="inline">cmd</code>');
     expect(html).toContain("<pre><code>echo 1</code></pre><button");
-    expect(html).toContain("<pre><code>echo 2</code></pre><button");
+    expect(html).toContain('<pre><code><wl-render data-kind="code:sh">echo 2</wl-render></code></pre><button');
     expect(html).toContain("<pre><code>\t&lt;b&gt;&amp; :heart:\n  [[file.ts]]</code></pre><button");
     expect(html).not.toContain("data-open-file");
   });
@@ -691,5 +690,59 @@ describe("transcript Markdown", () => {
     expect(html).toContain('data-open-url="https://example.com/x"');
     expect(markdown('[t](https://example.com \'" onclick="oops\')')).not.toContain(' onclick="');
     expect(markdown("[x](file:///etc/passwd) [y](java%09script:alert(1)) [z](//host)")).not.toContain("<a ");
+  });
+});
+
+describe("rich Markdown", () => {
+  test("math keeps TeX intact, skipping code, prices, escaped dollars and incomplete expressions", () => {
+    expect(parseMarkdown("$x^2$ and $$y$$")).toEqual([para(
+      { type: "math", text: "x^2", display: false }, t(" and "), { type: "math", text: "y", display: true },
+    )]);
+    const tex = String.raw`\sum_{i=1}^{n} i = \frac{n(n+1)}{2}`;
+    for (const source of ["$$\n" + tex + "\n$$", "$$" + tex + "$$", "\\[\n" + tex + "\n\\]"]) {
+      expect(parseMarkdown(source)).toEqual([{ type: "math", text: tex }]);
+    }
+    expect(markdown("\\(x+y\\)")).toContain('data-kind="inline">x+y');
+    expect(markdown("$5 and $10, \\$x$ and `$y$` and $unfinished")).not.toContain("<wl-render");
+    expect(markdown("$a < b$")).toContain("a &lt; b");
+    expect(markdown("$$\n" + tex)).not.toContain("<wl-render");
+  });
+
+  test("only supported HTML pairs become markup", () => {
+    const tags = "<kbd>Ctrl</kbd> + <kbd>Enter</kbd> H<sub>2</sub>O x<sup>2</sup> <mark>yes</mark>";
+    expect(markdown(tags)).toBe("<p>" + tags + "</p>");
+    expect(markdown("==**bold**==, a == b, ===")).toBe("<p><mark><strong>bold</strong></mark>, a == b, ===</p>");
+    for (const text of ["<kbd onclick=evil()>k</kbd>", "<details ontoggle=evil()>", "<script>x</script>", "<tag>"]) {
+      expect(markdown(text)).not.toContain(text);
+    }
+    expect(markdown("`<kbd>x</kbd>` \\==escaped==")).not.toMatch(/<kbd>|<mark>/);
+  });
+
+  test("a disclosure parses the body as Markdown and ignores end tags in fences", () => {
+    const html = markdown("<details open>\n<summary>**More**</summary>\n\n**body**\n\n~~~\n</details>\n~~~\n</details>");
+    expect(html).toStartWith('<details class="md-details" open><summary><strong>More</strong></summary><p><strong>body</strong></p>');
+    expect(html).toContain("&lt;/details&gt;");
+    expect(html).toEndWith("</details>");
+    expect(markdown("<details><summary>More</summary>info</details>")).toContain("<summary>More</summary><p>info</p>");
+    expect(markdown("<details>\n<summary>More</summary>")).not.toContain("<details");
+  });
+
+  test("alerts are limited to five quote markers, with formatted bodies", () => {
+    for (const name of ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]) {
+      const html = markdown("> [!" + name + "]\n> **body**");
+      expect(html).toContain("md-alert md-" + name.toLowerCase());
+      expect(html).not.toContain("[!");
+      expect(html).toContain("<strong>body</strong>");
+    }
+    expect(markdown("> [!UNKNOWN]\n> text")).toContain("<blockquote");
+  });
+
+  test("supports multiple terms and descriptions and ignores syntax in literal blocks", () => {
+    expect(markdown("A\n: **first**\n: second\nB\n: third")).toBe(
+      "<dl><dt>A</dt><dd><strong>first</strong></dd><dd>second</dd><dt>B</dt><dd>third</dd></dl>",
+    );
+    expect(markdown("~~~\n> [!TIP]\n<kbd>A</kbd> $x$ ==a==\n~~~")).not.toMatch(/<kbd>|<aside|<wl-render|<mark>/);
+    expect(markdown("```ts\nconst x = 1")).not.toContain("wl-render");
+    expect(markdown("```ts\n" + "x".repeat(40000) + "\n```")).not.toContain("wl-render");
   });
 });

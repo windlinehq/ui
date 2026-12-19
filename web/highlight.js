@@ -31,6 +31,20 @@
     markdown: ["markup", "yaml"],
     go: ["clike"],
   });
+  // Resolve fence tags through the local allowlist, never through a URL from chat.
+  const fences = new Map(Object.entries(languages).map(([ext, info]) => [ext, info.grammar]));
+  for (const { grammar } of Object.values(languages)) fences.set(grammar, grammar);
+  fences.set("shell", "bash");
+  fences.set("zsh", "bash");
+  fences.set("xml", "markup");
+
+  async function highlightFence(tag, source) {
+    const lang = fences.get(tag);
+    if (!lang) return;
+    await loadComponent(lang);
+    return window.Prism.highlight(source, window.Prism.languages[lang], lang);
+  }
+
   const componentPromises = new Map();
   const cache = new WeakMap();
   let corePromise;
@@ -162,6 +176,7 @@
 
   window.WindlineHighlight = Object.freeze({
     load,
+    highlightFence,
     language: (path) => language(path)?.name,
     renderSource,
     fileCodeHtml,

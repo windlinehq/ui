@@ -18,6 +18,7 @@ const scripts = [
   "signin",
   "attach",
   "highlight",
+  "rich-text",
   "viewer",
   "net",
   "state",
@@ -73,6 +74,12 @@ export async function assets(installedThemes: Theme[] = []) {
   const css = await Promise.all(styles.map((name) => file(name + ".css").text()));
   const script = asset("/ui.js", "text/javascript; charset=utf-8", Buffer.from(js.join("\n;\n")), true);
   const style = asset("/ui.css", "text/css; charset=utf-8", Buffer.from(css.join("\n")), true);
+  const katex = dirname(Bun.resolveSync("katex", import.meta.dir));
+  const mathFile = (path: string) => Bun.file(join(katex, path));
+  asset("/katex/katex.js", "text/javascript; charset=utf-8", await mathFile("katex.min.js").bytes());
+  asset("/katex/katex.css", "text/css; charset=utf-8", await mathFile("katex.min.css").bytes());
+  for (const path of new Bun.Glob("fonts/*.woff2").scanSync(katex))
+    asset("/katex/" + path, "font/woff2", await mathFile(path).bytes());
   const prismType = "text/javascript; charset=utf-8";
   asset("/prism/core.js", prismType, await Bun.file(join(prismRoot, "prism-core.min.js")).bytes());
   for (const language of [

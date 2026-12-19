@@ -95,6 +95,9 @@ const Motion = (() => {
     // O(1) subtree skip when caller stamps an immutable data-sig signature.
     const sig = b.getAttribute("data-sig");
     if (sig !== null && a.getAttribute("data-sig") === sig && !a.classList.contains("fx-leaving")) return;
+    // Rich text owns its generated DOM. Keep user-toggled disclosures open across deltas.
+    if (a.tagName === "WL-RENDER") return a.update(b);
+    if (a.tagName === "DETAILS" && b.classList.contains("md-details")) b.open = a.open;
     syncAttrs(a, b, ctx);
     syncForm(a, b);
     if (a.tagName === "TEXTAREA" || a.classList.contains("is-frozen")) return;

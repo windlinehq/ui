@@ -9,6 +9,8 @@ import { type FileRef, fileRef, withLabelLines } from "./file-ref";
 export type Inline =
   | { type: "text"; text: string }
   | { type: "code"; text: string }
+  | { type: "math"; text: string; display: boolean }
+  | { type: "kbd" | "sub" | "sup" | "mark"; children: Inline[] }
   | { type: "strong"; children: Inline[] }
   | { type: "em"; children: Inline[] }
   | { type: "del"; children: Inline[] }
@@ -49,7 +51,7 @@ interface Delim {
 type Item = Inline | Delim;
 
 // Text without inline syntax can bypass the character-by-character parser entirely.
-const INLINE_SYNTAX = /[\\\n&`[*_~<@]|https?:\/\/|www\./i;
+const INLINE_SYNTAX = /[\\\n&`[*_~<@$]|==|https?:\/\/|www\./i;
 const MAX_DEST = 4096;
 const MAX_TITLE = 1000;
 const MAX_PAREN_DEPTH = 32;
@@ -68,6 +70,13 @@ const ANGLE_URL = /<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*)>/y;
 const ANGLE_MAIL =
   /<([A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*)>/y;
 const ENTITY_RE = /&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{1,31}));/y;
+// Only exact, attribute-free pairs are accepted. Other HTML remains text.
+const INLINE_TAG = /<(kbd|sub|sup|mark)>((?:(?!<\1>)[^\n])*?)<\/\1>/iy;
+// Dollar delimiters must hug the expression. Avoid joining prices across prose.
+const PRICE = /^\d[\d.,]*\s+(?:[a-z]{2,}|\\\$)/i;
+const MATH = /\$(?![\s$])((?:\\[^\n]|[^\\$\n])+?)(?<!\s)\$(?![\d$])/y;
+const DOUBLE_MATH = /\$\$((?:\\[^\n]|[^\\$\n])+)\$\$/y;
+const PAREN_MATH = /\\\(((?:\\[^(\n]|[^\\\n])+?)\\\)/y;
 const FOOTNOTE_RE = /\[\^([^\]\s]{1,100})\]/y;
 const REF_TAIL_RE = /\[([^\]]*)\]/y;
 
@@ -325,7 +334,7 @@ function resolveEmphasis(items: Item[], source: string): Inline[] {
       for (; o >= floor; o--) {
         const cand = out[o] as Item;
         if (cand.type !== "delim" || cand.ch !== closer.ch || !cand.open) continue;
-        if (closer.ch === "~") {
+        if (closer.ch === "~" || closer.ch === "=") {
           if (cand.n === closer.n) break;
           continue;
         }
@@ -348,7 +357,8 @@ function resolveEmphasis(items: Item[], source: string): Inline[] {
       let depth = 1;
       for (const child of children) depth = Math.max(depth, 1 + (depths.get(child) ?? 0));
       if (depth > 64) return [{ type: "text", text: source }];
-      const node: Inline = { type: closer.ch === "~" ? "del" : use === 2 ? "strong" : "em", children };
+      const type = closer.ch === "=" ? "mark" : closer.ch === "~" ? "del" : use === 2 ? "strong" : "em";
+      const node: Inline = { type, children };
       depths.set(node, depth);
       out.push(node);
       for (const [k, b] of bottoms) if (b > o) bottoms.set(k, o);
@@ -403,6 +413,32 @@ export function parseInline(s: string, ctx: MdContext, noLinks = false, depth = 
   let i = 0;
   while (i < s.length) {
     const c = s[i] as string;
+
+    if (c === "$" || (c === "\\" && s[i + 1] === "(")) {
+      const display = c === "$" && s[i + 1] === "$";
+      const pattern = c === "\\" ? PAREN_MATH : display ? DOUBLE_MATH : MATH;
+      const match = sticky(pattern, s, i);
+      if (match && (pattern !== MATH || !PRICE.test(match[1]))) {
+        push({ type: "math", text: match[1], display });
+        i += match[0].length;
+        continue;
+      }
+      if (display) {
+        buf.push("$$");
+        i += 2;
+        continue;
+      }
+    }
+
+    if (c === "<") {
+      const tag = sticky(INLINE_TAG, s, i);
+      if (tag) {
+        const type = tag[1].toLowerCase() as "kbd" | "sub" | "sup" | "mark";
+        push({ type, children: parseInline(tag[2], ctx, noLinks, depth + 1) });
+        i += tag[0].length;
+        continue;
+      }
+    }
 
     if (c === "\\") {
       const n = s[i + 1];
@@ -572,12 +608,12 @@ export function parseInline(s: string, ctx: MdContext, noLinks = false, depth = 
       }
     }
 
-    if (c === "*" || c === "_" || c === "~") {
+    if (c === "*" || c === "_" || c === "~" || c === "=") {
       let j = i;
       while (s[j] === c) j++;
       const n = j - i;
       const flags = runFlags(s, i, j, c);
-      if ((c === "~" && n > 2) || (!flags.open && !flags.close)) {
+      if ((c === "=" && n !== 2) || (c === "~" && n > 2) || (!flags.open && !flags.close)) {
         buf.push(s.slice(i, j));
       } else {
         flush();

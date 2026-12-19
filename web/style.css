@@ -643,14 +643,14 @@ kbd { font: 11px var(--mono); color: var(--faint); padding: 2px 6px; border: 1px
 .code .l[data-d="-"] { background: var(--removed); color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 .code .l.hl { background: var(--selected); }
 .code .l.hl .n { color: var(--text); }
-.code .token.comment, .code .token.prolog, .code .token.doctype { color: var(--tk-comment); font-style: italic; }
-.code .token.keyword, .code .token.builtin, .code .token.boolean, .code .token.important { color: var(--tk-keyword); }
-.code .token.string, .code .token.template-string, .code .token.char, .code .token.regex { color: var(--tk-string); }
-.code .token.number, .code .token.constant { color: var(--tk-number); }
-.code .token.function { color: var(--tk-fn); }
-.code .token.class-name, .code .token.maybe-class-name { color: var(--tk-type); }
-.code .token.punctuation, .code .token.operator { color: var(--tk-punct); }
-.code .token.property, .code .token.literal-property { color: var(--tk-prop); }
+:is(.code, .code-block) .token.comment, :is(.code, .code-block) .token.prolog, :is(.code, .code-block) .token.doctype { color: var(--tk-comment); font-style: italic; }
+:is(.code, .code-block) .token.keyword, :is(.code, .code-block) .token.builtin, :is(.code, .code-block) .token.boolean, :is(.code, .code-block) .token.important { color: var(--tk-keyword); }
+:is(.code, .code-block) .token.string, :is(.code, .code-block) .token.template-string, :is(.code, .code-block) .token.char, :is(.code, .code-block) .token.regex { color: var(--tk-string); }
+:is(.code, .code-block) .token.number, :is(.code, .code-block) .token.constant { color: var(--tk-number); }
+:is(.code, .code-block) .token.function { color: var(--tk-fn); }
+:is(.code, .code-block) .token.class-name, :is(.code, .code-block) .token.maybe-class-name { color: var(--tk-type); }
+:is(.code, .code-block) .token.punctuation, :is(.code, .code-block) .token.operator { color: var(--tk-punct); }
+:is(.code, .code-block) .token.property, :is(.code, .code-block) .token.literal-property { color: var(--tk-prop); }
 .v-lang { display: inline-flex; align-items: center; gap: 5px; }
 .v-lang::before { content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--tk-fn); }
 .img { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: 24px; background-image: conic-gradient(var(--hover) 25%, transparent 0 50%, var(--hover) 0 75%, transparent 0); background-size: 16px 16px; }

@@ -108,6 +108,67 @@ async function checkReplyFiles() {
   }
 }
 
+async function checkRichMarkdown() {
+  const demo = await browser.newPage({ viewport: { width: 720, height: 840 }, colorScheme: "dark" });
+  const requests = [];
+  demo.setDefaultTimeout(5000);
+  demo.on("request", req => requests.push(new URL(req.url()).pathname));
+  demo.on("pageerror", error => errors.push(error.message));
+  const snippet = 'function greet(name) {\n  return `Hello, ${name}!`;\n}\n\nconsole.log(greet("Windline")); // a\u00a0b';
+  const source = [
+    "<details>", "<summary>Open this disclosure</summary>", "", "Markdown **inside** an HTML disclosure.",
+    "", "Inline math: $E = mc^2$.", "", "$$", "\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}", "$$",
+    "", "```javascript", snippet, "```", "", "</details>", "",
+    "<kbd>Ctrl</kbd> + <kbd>Enter</kbd> and H<sub>2</sub>O and x<sup>2</sup>.", "",
+    "> [!NOTE]", "> A note with **formatted text**.", "", "> [!TIP]", "> A short tip.", "",
+    "> [!IMPORTANT]", "> An important message.", "", "> [!WARNING]", "> A warning.", "",
+    "> [!CAUTION]", "> A caution.", "", "Definition term", ": A ==highlighted== definition.",
+  ].join("\n");
+  try {
+    await demo.goto(site.url);
+    await demo.locator("#signin-form").waitFor();
+    await demo.evaluate(text => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: async value => { window.copiedText = value; } } });
+      const root = document.createElement("article");
+      root.className = "prose";
+      root.style.cssText = "position:fixed;inset:0;overflow:auto;padding:20px;background:var(--bg);z-index:500";
+      document.body.append(root);
+      Motion.patchRegion(root, Transcript.markdown(text), { animate: false });
+    }, source);
+    await demo.locator(".md-alert").last().waitFor();
+    assert.equal(await demo.locator(".md-alert").count(), 5);
+    assert.equal(await demo.locator("dd mark").textContent(), "highlighted");
+    assert.ok(!requests.some(url => /^\/(katex|prism)\//.test(url)));
+    await demo.locator(".md-details summary").click();
+    await demo.locator("wl-render .katex-display .katex-html").waitFor();
+    await demo.locator("wl-render .token.keyword").first().waitFor();
+    assert.equal(await demo.locator(".katex").count(), 2);
+    await demo.evaluate(() => document.fonts.ready);
+    await demo.screenshot({ path: join(output, "markdown.png") });
+    await demo.getByRole("button", { name: "Copy code" }).click();
+    assert.equal(await demo.evaluate(() => window.copiedText), snippet);
+    assert.ok(await demo.evaluate(text => {
+      const root = document.querySelector("article.prose");
+      const math = root.querySelector(".katex");
+      const token = root.querySelector(".token");
+      Motion.patchRegion(root, Transcript.markdown(text + "\n\nNext chunk"), { animate: false });
+      return root.querySelector("details").open && math.isConnected && token.isConnected;
+    }, source));
+    await demo.evaluate(() => {
+      Motion.patchRegion(document.querySelector("article.prose"), Transcript.markdown(
+        "$x^2$\n\n```js\nconst next = 42;\n```\n\n$\\badCommand$\n\n$\\href{https://example.com}{no}$"
+      ), { animate: false });
+    });
+    await demo.locator(".token.number").waitFor();
+    assert.equal(await demo.locator("pre code").textContent(), "const next = 42;");
+    assert.equal(await demo.locator("article.prose a").count(), 0);
+    assert.equal(await demo.locator('wl-render[data-kind="inline"]').nth(1).textContent(), "\\badCommand");
+    assert.equal(requests.filter(url => url === "/katex/katex.js").length, 1);
+  } finally {
+    await demo.close();
+  }
+}
+
 async function checkLinkPreview() {
   const demo = await browser.newPage({
     storageState: await page.context().storageState(), viewport: { width: 1200, height: 740 }, colorScheme: "dark",
@@ -707,6 +768,7 @@ async function inspectLayout() {
   );
 }
 try {
+  await checkRichMarkdown();
   await page.goto(site.url + "/?_wl_auth=legacy#/new");
   await page.locator("[autocomplete=username]").waitFor();
   await page.evaluate(() => document.fonts.ready);
