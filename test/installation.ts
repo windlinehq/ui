@@ -8,10 +8,10 @@ import { pathToFileURL } from "node:url";
 import { ensureHome, startCore } from "@windline/core";
 import {
   agentPermissions,
+  configPermissions,
   getAuthForm,
   inferencePermissions,
   isAuthFormPayload,
-  settingsPermissions,
 } from "@windline/sdk";
 import type {
   AuthProviderInfo,
@@ -48,8 +48,8 @@ const viewerPermissionNodes = [
   inferencePermissions.modelsRead,
   inferencePermissions.run,
   inferencePermissions.providerRun(inferenceProvider),
-  settingsPermissions.read("windline-agent"),
-  settingsPermissions.write("windline-agent"),
+  configPermissions.read("windline-agent"),
+  configPermissions.write("windline-agent"),
 ];
 
 async function freeLoopbackPort(host = "127.0.0.1"): Promise<number> {
@@ -293,8 +293,8 @@ async function exerciseUiScopes(fixture: Installation): Promise<void> {
   const uiModule = (await import(uiPluginEntry)) as { fixtureContext?: PluginContext };
   const context = uiModule.fixtureContext;
   if (!context) throw new Error("windline-ui did not expose its started fixture context.");
-  assert.deepEqual(context.config.projectRoots, [join(fixture.home, "workspace")]);
-  assert.equal(context.config.port, Number(new URL(fixture.url).port));
+  assert.deepEqual(context.config.get().projectRoots, [join(fixture.home, "workspace")]);
+  assert.equal(context.config.get().port, Number(new URL(fixture.url).port));
 
   const info = (await context.scopes.call("auth@1", "localauth", "describe")) as AuthProviderInfo;
   const challenge = (await context.scopes.call("auth@1", "localauth", "beginLogin")) as BeginLoginResult;
@@ -316,22 +316,18 @@ async function exerciseUiScopes(fixture: Installation): Promise<void> {
   if (result.status === "continue")
     throw new Error("The fixture local account unexpectedly requires another step.");
   const login = result;
-  let settingsSessionId: string | undefined;
   let delegation: string | undefined;
   try {
     assert.equal(context.tokens.verify(login.token).userId, fixture.userId);
+    const configuration = await context.config.describe(login.token, "windline-agent");
+    assert.equal(configuration.plugin, "windline-agent");
+    assert.ok(Number.isSafeInteger(configuration.revision));
+    assert.equal((configuration.schema.properties as Record<string, { "x-windline"?: { editable?: boolean } }>).queueMode?.["x-windline"]?.editable, true);
     delegation = context.tokens.signDelegation({ token: login.token, plugin: "windline-agent" }).delegation;
     assert.equal(
       context.tokens.verifyDelegation(delegation, { expectedPlugin: "windline-agent" }).userId,
       fixture.userId,
     );
-
-    const opened = (await context.scopes.call("settings@1", "windline-agent", "open", { delegation })) as {
-      ok: boolean;
-      snapshot?: { sessionId: string };
-    };
-    assert.equal(opened.ok, true);
-    settingsSessionId = opened.snapshot?.sessionId;
 
     const agent = context.scope("agent@1");
     const models = (await agent.call("listModels", { delegation })) as Array<{ provider: string; id: string }>;
@@ -393,13 +389,6 @@ async function exerciseUiScopes(fixture: Installation): Promise<void> {
     assert.ok(deltas.some((delta) => delta.type === "text_delta" && delta.text.includes("```sh")));
     assert.equal(completed.outcome, "completed");
   } finally {
-    if (settingsSessionId) {
-      if (delegation) {
-        await context.scopes
-          .call("settings@1", "windline-agent", "close", { sessionId: settingsSessionId, delegation })
-          .catch(() => {});
-      }
-    }
     fixture.core.tokens.revoke(login.tokenId);
   }
 }
@@ -439,7 +428,6 @@ export async function validateInstallation(): Promise<void> {
     assert.match(fixture.url, /^http:\/\/127\.0\.0\.1:\d+$/);
     assert.ok(fixture.core.providers("auth@1").includes("localauth"));
     assert.ok(fixture.core.providers("agent@1").includes("windline-agent"));
-    assert.ok(fixture.core.providers("settings@1").includes("windline-agent"));
     assert.ok(fixture.core.providers("inference@1").includes(inferenceProvider));
     assert.deepEqual(fixture.core.rejected, []);
     assert.ok(fixture.core.plugins.some(({ manifest }) => manifest.name === "windline-ui"));

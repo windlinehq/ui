@@ -2,12 +2,12 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ModelInfo, RunRecord, SettingsResult } from "@windline/sdk";
+import type { ConfigDescription, ModelInfo, RunRecord } from "@windline/sdk";
 import { installation, type Installation } from "./installation";
 
 async function signIn(site: Installation) {
   const cookies = new Map<string, string>();
-  async function call<T>(method: string, body: unknown = {}): Promise<T> {
+  async function request(method: string, body: unknown = {}) {
     const response = await fetch(site.url + "/api/" + method, {
       method: "POST",
       body: JSON.stringify(body),
@@ -17,16 +17,20 @@ async function signIn(site: Installation) {
       },
     });
     for (const value of response.headers.getSetCookie()) cookies.set(value.split("=")[0], value.split(";")[0]);
+    return response;
+  }
+  async function call<T>(method: string, body: unknown = {}): Promise<T> {
+    const response = await request(method, body);
     expect(response.status).toBe(200);
     return response.json() as Promise<T>;
   }
   const { attemptId } = await call<{ attemptId: string }>("auth/begin", { provider: "localauth" });
   await call("auth/complete", { attemptId, payload: { username: site.username, password: site.password } });
-  return call;
+  return Object.assign(call, { request });
 }
 
 for (const native of [false, true]) {
-  test(`Local Codex chat and settings with native tools ${native ? "enabled" : "disabled"}`, async () => {
+  test(`Local Codex chat and config with native tools ${native ? "enabled" : "disabled"}`, async () => {
     const root = await mkdtemp(join(tmpdir(), "windline-ui-codex-"));
     let site: Installation | undefined;
     try {
@@ -41,20 +45,17 @@ import(${JSON.stringify(fixture)});
       site = await installation({}, { path, native });
       const call = await signIn(site);
       for (const provider of ["windline-agent", "windline-codex"]) {
-        const opened = await call<SettingsResult>("settings", { provider, method: "open" });
         if (!native) {
-          expect(opened).toMatchObject({ ok: false, code: "DENIED" });
-          if (!opened.ok) expect(opened.message).toContain(`settings.providers.${provider}.read`);
+          const denied = await call.request("config", { method: "describe", plugin: provider });
+          expect(denied.status).toBe(403);
           continue;
         }
-        if (!opened.ok) throw new Error(opened.message);
-        const { sessionId, revision } = opened.snapshot;
-        const change = provider === "windline-agent" ? { inputId: "queueMode", value: "interrupt" } :
-          { inputId: "enabled", value: true };
-        const result = await call<SettingsResult>("settings", {
-          provider, method: "change", input: { sessionId, revision, mode: "live", op: "set", ...change },
+        const description = await call<ConfigDescription>("config", { method: "describe", plugin: provider });
+        const patch = provider === "windline-agent" ? { queueMode: "interrupt" } : { userInteractionTimeoutMs: 45_000 };
+        const result = await call<ConfigDescription>("config", {
+          method: "patch", plugin: provider, revision: description.revision, patch,
         });
-        expect(result.ok).toBeTrue();
+        expect(result.revision).toBeGreaterThan(description.revision);
       }
       const { models, plugins } = await call<{ models: ModelInfo[]; plugins: unknown[] }>("workspace");
       expect(plugins).toContainEqual({
@@ -88,14 +89,11 @@ import(${JSON.stringify(fixture)});
         expect(restricted.models[0].runBlockedReason).toContain(node);
         site.core.permissions.grantUserPermission(site.userId, node);
         expect((await call<{ models: ModelInfo[] }>("workspace")).models[0].runBlockedReason).toBeUndefined();
-        const settings = await call<SettingsResult>("settings", { provider, method: "open" });
-        if (!settings.ok) throw new Error(settings.message);
-        const { sessionId: settingsId, revision } = settings.snapshot;
-        const paused = await call<SettingsResult>("settings", {
-          provider, method: "change",
-          input: { sessionId: settingsId, revision, mode: "live", op: "set", inputId: "enabled", value: false },
+        const settings = await call<ConfigDescription>("config", { method: "describe", plugin: provider });
+        const paused = await call<ConfigDescription>("config", {
+          method: "patch", plugin: provider, revision: settings.revision, patch: { pauseNewRuns: true },
         });
-        expect(paused.ok).toBeTrue();
+        expect(paused.revision).toBeGreaterThan(settings.revision);
         expect((await call<{ models: ModelInfo[] }>("workspace")).models[0].runBlockedReason).toContain("paused");
       } else {
         expect(run).toMatchObject({ status: "failed", errorCode: "permission_denied" });

@@ -1,21 +1,21 @@
 # Windline UI
 
-A web interface for Windline Core that listens on loopback by default. It discovers sign-in methods through `auth@1`, works with projects and conversations through `agent@1`, and renders each installed `settings@1` provider’s schema. The browser uses the approved Windline shell, IBM Plex Sans, Monaspace Neon, and the local brand and icon assets.
+A web interface for Windline Core that listens on loopback by default. It discovers sign-in methods through `auth@1`, works with projects and conversations through `agent@1`, and edits explicitly exposed plugin configuration through Core’s token-bound config API. The browser uses the approved Windline shell, IBM Plex Sans, Monaspace Neon, and the local brand and icon assets.
 
 The model picker, settings and sign-in chooser use plugin icons from Core. Declare `icon` in the plugin’s `windline.json` as a relative image path or as `{ "path": "src/icon.svg", "monochrome": true }`. Upgrade Core before installing plugins with the new manifest fields.
 
 ## Install from source
 
-Use Bun, Git, and an initialized Windline home. Keep sibling checkouts named `core`, `agent`, and `ui`. Bun installs `@windline/sdk` from npm. Use compatible Core and Agent checkouts for the running service and integration tests.
+Use Bun, Git, and an initialized Windline home. Keep sibling checkouts named `core`, `agent`, and `ui`. The SDK dependency links to `../core/packages/sdk`; use compatible Core and Agent checkouts for the running service and integration tests.
 
-Development type checks use the sibling Core checkout for the new `agent@1` types through the type-only `@windline/sdk-dev` alias. Runtime imports still use the installed `@windline/sdk` package.
+Development type checks and runtime imports both use the linked SDK package.
 
 From the UI checkout, with the service stopped, install a fresh copy into the same home as Agent, your inference harness, and your identity provider.
 
 ```sh
 export WINDLINE_HOME="${WINDLINE_HOME:-$HOME/.windline}"
 (cd ../core && bun install && bun run build:sdk)
-bun install --frozen-lockfile
+bun install --frozen-lockfile --ignore-scripts
 plugin="$WINDLINE_HOME/plugins/windline-ui"
 mkdir "$plugin" &&
   cp -R windline.json src web themes "$plugin/" &&
@@ -58,8 +58,8 @@ windline config set windline-codex allowNativeTools true
 The setup command grants project management, session creation, model discovery and inference for the selected provider. It covers the user, the localauth issuer and the Agent service, creating a dedicated Agent account if unbound. Existing session ownership rules still apply. A principal bound to the UI plugin can further restrict access. Running setup again adds missing grants and preserves existing permissions. Omitting a flag does not revoke prior grants.
 
 - `--native-tools` grants `inference.native_tools.use`. Both operator configuration switches above are also required.
-- `--settings` grants read and write access to shared Agent and selected provider settings. Changes can affect other users.
-- `--context-settings` separately grants read and write access to the installed Windline Context plugin. This includes the shared persona, instruction patterns and compaction threshold. Grant it only to trusted operators. Agent also needs `context.prompt.read` on its service account as described in the Context setup instructions.
+- `--settings` grants `config.plugins.<plugin>.read` and `.write` for the shared Agent and selected provider configuration. Changes can affect other users.
+- `--context-settings` separately grants read and write access to Windline Context configuration. This includes the shared persona, instruction patterns and compaction threshold. Grant it only to trusted operators. Agent also needs `context.prompt.read` on its service account as described in the Context setup instructions.
 - `--browse` allows listing directory names within `projectRoots`, falling back to the server account’s home directory. Set narrow roots on shared systems. Manual path entry works without this grant.
 - `--files` independently grants the file viewer access to supported files anywhere the server account can read. Omit it to keep disk reads disabled for a new account.
 
@@ -158,7 +158,7 @@ Click a workspace link in a reply to preview the file. Links such as `src/auth.t
 - **Settings → Chat → Auto-scroll** follows replies at the bottom of the conversation. Turn it off to hold your position while a reply arrives. You can still jump to the latest message.
 - **Settings → Chat → Notifications** offers sounds and desktop alerts for completed or failed replies and requests for input. Both default to off and require an open Windline tab. Desktop alerts require browser permission and appear only while you’re away from that chat. They omit conversation text. After a reload, click or press a key to enable sound playback.
 - **Settings → Appearance → Reading** changes chat and code font sizes and the width of the conversation and composer. These preferences stay in this browser.
-- Some settings take effect immediately. When a provider stages changes, use the floating bar to save or discard them before reloading. Preserving unsaved changes across restart depends on the provider. A conflict, an expired session, or an uncertain action result requires reviewing the latest state. Mutations are never automatically replayed.
+- Plugin configuration fields appear only when their schema marks them editable. Make changes in the browser draft and use the floating bar to save or discard them. Dynamic choices update from the current draft. Fields that are not live take effect after restart; a stale page offers a reload before saving. Reset a value with **Use default**. Actions use the provider’s current description, ask for confirmation when required, and keep write-only inputs transient.
 
 ## Development and verification
 

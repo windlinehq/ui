@@ -1,6 +1,12 @@
 /* Provider settings, grouped controls and the floating save bar. */
 .settings-message { margin: 14px 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .settings-error, .settings-issues, .settings-issue { color: var(--danger); }
+.settings-stale { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; margin: 12px 0; border: 1px solid var(--line-strong); border-radius: var(--r-small); color: var(--muted); font-size: 13px; }
+.settings-stale .btn { flex: none; }
+.settings-confirmation { white-space: pre-wrap; }
+.settings-action-fields { display: grid; gap: 12px; margin: 14px 0; }
+.settings-code-input { min-height: 128px !important; width: min(100%, 560px) !important; font: 12px/1.5 var(--mono) !important; }
+.settings-draft-state { color: var(--text); }
 .settings-scroll {
   --save-space: calc(92px + env(safe-area-inset-bottom, 0px));
   scroll-padding-bottom: var(--save-space);

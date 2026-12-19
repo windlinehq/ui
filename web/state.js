@@ -337,8 +337,8 @@ function handleEvent(event) {
   const id = event.sessionId;
   if (event.type === "ping") return;
   if (id && event.notice) ChatNotifications.show(id, event.notice);
-  if (event.type === "settings") {
-    Settings.changed(event.provider);
+  if (event.type === "config") {
+    Settings.changed(event.plugin);
     handleEvent({ type: "sync" });
     return;
   }

@@ -16,7 +16,9 @@ async function request(method, body, signal, keepalive = false) {
   }
   if (!res.ok) {
     const data = await res.json().catch(() => null);
-    throw new Error(data?.error || "Windline is unavailable. Try again.");
+    const error = new Error(data?.error || "Windline is unavailable. Try again.");
+    error.status = res.status;
+    throw error;
   }
   return res;
 }

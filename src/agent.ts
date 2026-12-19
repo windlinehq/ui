@@ -72,13 +72,14 @@ export async function dispatch(
   switch (method) {
     case "workspace": {
       const { cursor } = z.strictObject({ cursor: id.optional() }).parse(body);
-      const [projects, models, page] = await Promise.all([
+      const [projects, models, page, configPlugins] = await Promise.all([
         cursor ? undefined : call("listProjects", auth),
         cursor ? undefined : call("listModels", { ...auth, checkAccess: true }).catch(() => {
           warn(ctx, "Model listing failed. Loading workspace without models.");
           return [];
         }),
         call("listSessions", { cursor, limit: 150, delegation }),
+        cursor ? undefined : ctx.config.list(token).catch(() => []),
       ]);
       const sessions = await Promise.all(
         page.sessions.map(async (s) => {
@@ -91,7 +92,7 @@ export async function dispatch(
       );
       const plugins = models && pluginMetadata(ctx, [
         ...models.map(model => model.provider),
-        ...ctx.scopes.providers("settings@1"),
+        ...(configPlugins ?? []),
       ]);
       return { projects, models, plugins, sessions, canBrowseProjects, nextCursor: page.nextCursor };
     }
@@ -257,7 +258,7 @@ export async function dispatch(
       const p = await call("getProject", s.session.projectId, auth);
       if (!p) throw new ClientError("Project unavailable.");
       return readPreview(p.workspaceDir, path, {
-        allowHardlinkedFiles: ctx.config.allowHardlinkedFiles === true,
+        allowHardlinkedFiles: ctx.config.get().allowHardlinkedFiles === true,
       }).catch((error) => {
         if (error instanceof PreviewPathError)
           throw new ClientError("File not found. Check the path in the link.");

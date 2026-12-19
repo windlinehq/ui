@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createContext, runInContext } from "node:vm";
 import { assets } from "../src/assets";
-import type { Message, RunRecord, TurnStreamDelta } from "@windline/sdk-dev";
+import type { Message, RunRecord, TurnStreamDelta } from "@windline/sdk";
 import { map, markdown, workRows } from "../web/transcript";
 
 const sessionId = "session-1";

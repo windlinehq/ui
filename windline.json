@@ -3,13 +3,13 @@
   "shortname": "ui",
   "entry": "src/index.ts",
   "require": ["agent@1"],
-  "want": ["auth@1", "settings@1"],
+  "want": ["auth@1"],
   "permissions": ["ui.files.read", "ui.projects.browse"],
   "hooks": [
     "agent@1:SessionCreate", "agent@1:SessionTitleGenerated", "agent@1:SessionDelete", "agent@1:SessionFork",
     "agent@1:SessionRewind", "agent@1:TurnDelta", "agent@1:RunEnded",
     "agent@1:AgentInteraction", "agent@1:ModelSwitch", "agent@1:Compact",
-    "settings@1:Changed", "core:PluginKIA", "core:PluginUnloaded"
+    "core:PluginKIA", "core:PluginUnloaded"
   ],
   "config": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",

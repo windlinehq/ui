@@ -6,7 +6,7 @@ import type {
   Message,
   ModelInfo,
   RunRecord,
-  SettingsResult,
+  ConfigDescription,
   SessionState,
 } from "@windline/sdk";
 import { join } from "node:path";
@@ -15,7 +15,7 @@ import { link, writeFile } from "node:fs/promises";
 import { inferenceModel } from "./inference";
 import { installation } from "./installation";
 
-test("Core, localauth, UI and Agent exchange delegated messages, files and settings", async () => {
+test("Core, localauth, UI and Agent exchange delegated messages, files and config", async () => {
   const site = await installation();
   const url = new URL(site.url).origin;
   const cookies = new Map<string, string>();
@@ -229,16 +229,12 @@ test("Core, localauth, UI and Agent exchange delegated messages, files and setti
     await call("rewindSession", { sessionId, messageId: sent.messageId });
     expect((await call<History>("history", { sessionId })).messages).toHaveLength(1);
     const provider = "windline-agent";
-    const opened = await call<SettingsResult>("settings", { provider, method: "open" });
-    if (!opened.ok) throw new Error(opened.code);
-    const input = { sessionId: opened.snapshot.sessionId, revision: opened.snapshot.revision };
-    const changed = await call<SettingsResult>("settings", {
-      provider,
-      method: "change",
-      input: { ...input, inputId: "queueMode", mode: "live", op: "set", value: "interrupt" },
+    const current = await call<ConfigDescription>("config", { method: "describe", plugin: provider });
+    const changed = await call<ConfigDescription>("config", {
+      method: "patch", plugin: provider, revision: current.revision, patch: { queueMode: "interrupt" },
     });
-    expect(changed.ok).toBeTrue();
-    await call("settings", { provider, method: "close", input: { sessionId: input.sessionId } });
+    expect(changed.revision).toBeGreaterThan(current.revision);
+    expect(changed.values.queueMode).toBe("interrupt");
     await call("deleteSession", { sessionId: fork.id });
     await call("auth/logout");
     expect((await post("workspace")).status).toBe(401);
@@ -258,7 +254,7 @@ test("setup respects explicit group denials without leaving partial grants", asy
     const original = permissions.getUserPermissions("restricted");
     permissions.createGroup("readers");
     permissions.addUserToGroup("restricted", "readers");
-    permissions.denyGroupPermission("readers", "settings.providers.*");
+    permissions.denyGroupPermission("readers", "config.plugins.*");
     await expect(site.core.runPlugin("windline-ui", [
       "setup", "restricted", "windline-test-inference", "--native-tools", "--settings",
     ])).rejects.toThrow(/deny rules/);
@@ -275,7 +271,7 @@ test.skipIf(!existsSync(join(import.meta.dir, "../../context/src/index.ts")))(
     try {
       const { permissions } = site.core;
       const access = (userId: string) => ["read", "write"].map(op =>
-        permissions.check({ userId, permission: `settings.providers.windline-context.${op}` }).allowed);
+        permissions.check({ userId, permission: `config.plugins.windline-context.${op}` }).allowed);
       const issuer = "localauth-issuer";
       expect(access(site.userId)).toEqual([false, false]);
       expect(access(issuer)).toEqual([false, false]);

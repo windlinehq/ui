@@ -10,7 +10,7 @@ import { watchAssets } from "./hot-reload";
 import { Auth } from "./auth";
 import { Events } from "./events";
 import { listener, loadTls } from "./listener";
-import { settings } from "./settings";
+import { config } from "./config";
 import { setup } from "./setup";
 import { ClientError, dispatch } from "./agent";
 import { DirectoryError, listProjectDirectories } from "./directories";
@@ -29,16 +29,19 @@ const mutations = new Set([
 ]);
 
 async function start(ctx: PluginContext) {
-  const network = listener(ctx.config);
-  const tls = await loadTls(ctx.config);
+  const configValues = ctx.config.get();
+  const network = listener(configValues);
+  const tls = await loadTls(configValues);
   const library = await ThemeLibrary.open(ctx.dataDir, (message) => warn(ctx, message));
-  const files = ctx.config.hotReload === true
+  const files = configValues.hotReload === true
     ? await watchAssets(library, (failed) => events.send({ type: "assets", failed }), (message) => warn(ctx, message))
     : await assets(library.themes);
   const auth = new Auth(ctx);
   const events = new Events();
+  const stopConfigInvalidation = ctx.config.onInvalidate((plugin) => events.send({ type: "config", plugin }));
 
   function dispose() {
+    stopConfigInvalidation();
     if ("close" in files) files.close();
     events.close();
     auth.close();
@@ -67,7 +70,7 @@ async function start(ctx: PluginContext) {
       return error("Request too large.", 413);
     if (op === "listProjectDirectories") {
       const can = (permission: string) => ctx.permissions.check({ permission, token: identity.token }).allowed;
-      const roots = ctx.config.projectRoots as string[] | undefined;
+      const roots = ctx.config.get().projectRoots as string[] | undefined;
       if (!can("agent.projects.write") || !can("ui.projects.browse"))
         return error("Folder browsing needs ui.projects.browse and project write access. You can still enter a path.", 403);
       return Response.json(await listProjectDirectories(await req.json(), roots ?? [homedir()]), {
@@ -98,13 +101,13 @@ async function start(ctx: PluginContext) {
     }
     const input = await req.json();
     const result =
-      op === "settings"
-        ? await settings(ctx, identity.token, input)
+      op === "config"
+        ? await config(ctx, identity.token, input)
         : await dispatch(ctx, events, identity, op, input);
     if (mutations.has(op)) events.send({ type: "workspace" }, identity.userId);
     const data = JSON.stringify(result ?? null);
     if (
-      op !== "settings" &&
+      op !== "config" &&
       op !== "getMessageFile" &&
       data.length > 4096 &&
       /\bgzip\b/.test(req.headers.get("accept-encoding") ?? "")
@@ -119,7 +122,7 @@ async function start(ctx: PluginContext) {
     const server = Bun.serve({
       hostname: network.hostname,
       tls,
-      port: Number(ctx.config.port ?? 7418),
+      port: Number(configValues.port ?? 7418),
       idleTimeout: 0,
       maxRequestBodySize: 74 * 1024 * 1024,
       development: false,
@@ -130,11 +133,13 @@ async function start(ctx: PluginContext) {
           res = await handle(req, server.port!, url);
         } catch (cause) {
           if (cause instanceof ClientError) res = error(cause.message, 400);
-          else if (cause instanceof ZodError || cause instanceof SyntaxError)
+          else if (cause instanceof ZodError || cause instanceof SyntaxError || cause instanceof TypeError)
             res = error("Check the submitted values.", 400);
           else if (cause instanceof DirectoryError) res = error(cause.message, 400);
           else if (cause instanceof Error && /permission|not allowed|denied|not authorized/i.test(cause.message))
             res = error("You don’t have permission for this action.", 403);
+          else if (cause instanceof Error && /revision|stale|conflict|configuration.*changed/i.test(cause.message))
+            res = error("Configuration changed. Reload it before saving.", 409);
           else if (cause instanceof Error && /^(Move or delete all sessions|Wait for all sessions|A busy session)/.test(cause.message))
             res = error(cause.message, 409);
           else if (cause instanceof Error && /workspace directory/i.test(cause.message))
@@ -145,7 +150,7 @@ async function start(ctx: PluginContext) {
           // Never log the URL, callback parameters, request payload, or upstream exception.
           const path = url.pathname;
           const area = path.startsWith("/api/auth/") ? "Authentication"
-            : path === "/api/settings" ? "Settings"
+            : path === "/api/config" ? "Config"
             : path === "/api/listProjectDirectories" ? "Directory listing" : "Workspace";
           warn(ctx, `${area} request failed HTTP ${res.status}`);
         }

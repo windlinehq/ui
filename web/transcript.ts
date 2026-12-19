@@ -1,6 +1,6 @@
 import { markdown } from "./markdown/md-render";
 import { fileRef, safePath } from "./markdown/file-ref";
-import type { AgentInterruption, Message, MessagePart, ModelRef, RunRecord, ToolResult, TurnStreamDelta } from "@windline/sdk-dev";
+import type { AgentInterruption, Message, MessagePart, ModelRef, RunRecord, ToolResult, TurnStreamDelta } from "@windline/sdk";
 
 export type TranscriptBlock = { p: string };
 

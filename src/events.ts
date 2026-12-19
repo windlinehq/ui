@@ -108,8 +108,6 @@ export class Events {
 
   hook({ envelope, cancelled, runError }: EventEnd) {
     if (cancelled || runError) return;
-    if (envelope.scope === "settings@1")
-      return this.send({ type: "settings", provider: envelope.emitter.replace(/^plugin:/, "") });
     if (envelope.scope === "core") return this.send({ type: "sync" });
     const { sessionId, ownerUserId, runId, kind, outcome } = envelope.data as {
       sessionId?: string;

@@ -1305,23 +1305,24 @@ try {
     assert.equal(await page.locator(`[data-setting-id="${id}"]`).count(), 1);
   }
   await page.locator('[data-settings-input="queueMode"]').click();
-  await page.locator(".choice-menu").getByRole("option", { name: "Interrupt", exact: true }).click();
-  await page.waitForTimeout(300);
-  assert.equal(await page.locator(".settings-save-bar").count(), 0);
-  assert.deepEqual(await formLayout(), cleanLayout);
-  const effort = page
-    .locator('[data-setting-id="defaultModel"] select')
-    .filter({ has: page.locator('option[value="xhigh"]') });
-  await effort.press("Enter");
-  await page.locator(".choice-menu").getByRole("option", { name: "high", exact: true }).click();
+  await page.locator(".choice-menu").getByRole("option", { name: /^interrupt$/i }).click();
   await page.waitForSelector(".settings-save-bar");
+  assert.equal(await page.locator(".settings-save-bar [role=status]").innerText(), "1 unsaved change");
+  assert.deepEqual(await formLayout(), cleanLayout);
+  const effort = page.locator('[data-setting-id="defaultModel"] select');
+  await effort.press("Enter");
+  await page.locator(".choice-menu").getByRole("option", { name: / · high · Fast$/ }).click();
+  await page.waitForSelector(".settings-save-bar");
+  assert.equal(await page.locator(".settings-save-bar [role=status]").innerText(), "2 unsaved changes");
   await shot("unsaved");
   assert.equal(await page.locator('[data-settings-clear],[data-settings-field-clear]').count(), 0);
   assert.deepEqual(await formLayout(), cleanLayout);
   await click('[data-settings-op="save"]');
   await page.waitForSelector('[data-settings-op="save"]', { state: "hidden" });
   assert.deepEqual(await formLayout(), cleanLayout);
-  assert.equal(await effort.inputValue(), "high");
+  assert.equal(JSON.parse(await effort.inputValue()).effort, "high");
+  assert.equal(JSON.parse(await effort.inputValue()).fast, true);
+  assert.equal(JSON.parse(await page.locator('[data-settings-input="queueMode"]').inputValue()), "interrupt");
   await page.goBack();
   await page.goBack();
   await page.waitForSelector("#input");

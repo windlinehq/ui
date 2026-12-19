@@ -1,16 +1,16 @@
-import { agentPermissions, inferencePermissions, settingsPermissions, type PluginRunInvocation } from "@windline/sdk";
+import { agentPermissions, configPermissions, inferencePermissions, type PluginRunInvocation } from "@windline/sdk";
 
 const usage = `windline plugin ui setup <user-id> <inference-provider> [--native-tools] [--settings] [--context-settings] [--browse] [--files]
 
 Grant local project and chat access to an existing Core account.
 --native-tools  Allow the user and Agent to use native provider tools. Requires separate config opt-ins.
---settings      Manage shared Agent and selected provider settings.
---context-settings  Manage shared Windline Context instructions and budgets.
+--settings      Manage the shared Agent and selected provider configuration.
+--context-settings  Manage Windline Context instructions and budgets.
 --browse        List folder names under project roots or the server home.
 --files         Preview supported files readable by the server account across the host.`;
 
 // Core invokes this entry point with the operator's token. Never expose it via HTTP.
-export function setup({ args, context, token }: PluginRunInvocation): number {
+export async function setup({ args, context, token }: PluginRunInvocation): Promise<number> {
   if (!args.length || args[0] === "--help") {
     console.log(usage);
     return 0;
@@ -49,16 +49,12 @@ export function setup({ args, context, token }: PluginRunInvocation): number {
     ...(flags.includes("--files") ? ["ui.files.read"] : []),
   ];
   if (flags.includes("--settings")) {
-    for (const name of ["windline-agent", provider]) {
-      if (scopes.providers("settings@1").includes(name))
-        account.push(settingsPermissions.read(name), settingsPermissions.write(name));
-    }
+    for (const name of ["windline-agent", provider])
+      account.push(configPermissions.read(name), configPermissions.write(name));
   }
 
   if (flags.includes("--context-settings")) {
-    if (!scopes.providers("settings@1").includes("windline-context"))
-      throw new Error("Install a version of Windline Context that provides settings first.");
-    account.push(settingsPermissions.read("windline-context"), settingsPermissions.write("windline-context"));
+    account.push(configPermissions.read("windline-context"), configPermissions.write("windline-context"));
   }
 
   const grants = [[service, chat], [issuer, account], [user, account]] as const;
@@ -92,7 +88,7 @@ export function setup({ args, context, token }: PluginRunInvocation): number {
   console.log(`Configured access for ${JSON.stringify(user)} with ${provider}.`);
   if (provider === "windline-codex") {
     if (!flags.includes("--native-tools")) console.log("Codex requires --native-tools for chat.");
-    console.log("Codex also requires these operator settings before restarting Windline.");
+    console.log("Codex also requires these operator config values before restarting Windline.");
     console.log("windline config set windline-agent allowUnmediatedNativeTools true");
     console.log("windline config set windline-codex allowNativeTools true");
   }
