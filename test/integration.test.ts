@@ -262,7 +262,8 @@ test("Core, localauth, UI and Agent exchange delegated messages, files and confi
 }, 40000);
 
 test("project settings HTTP API scopes contextual Agent config", async () => {
-  const site = await installation({}, undefined, false, true);
+  const withContext = existsSync(join(import.meta.dir, "../../context/src/index.ts"));
+  const site = await installation({}, undefined, withContext, true);
   const url = new URL(site.url).origin;
   const cookies = new Map<string, string>();
   async function post(method: string, body: unknown = {}, origin = url) {
@@ -440,6 +441,29 @@ test("project settings HTTP API scopes contextual Agent config", async () => {
     });
     expect(reset.values).toEqual({});
     expect(reset.inherited?.utilityModelEnabled).toEqual(global.values.utilityModelEnabled);
+
+    if (withContext) {
+      const context = { projectId: projectA.id, plugin: "windline-context" };
+      expect(titles.some(item => item.plugin === context.plugin)).toBeTrue();
+      const instructions = await call<ProjectConfigDescription>("config", { ...context, method: "describe" });
+      expect(instructions.projectRevision).toBe(reset.projectRevision);
+      expect(instructions.schema.properties).toHaveProperty("instructionGlobs");
+      expect(instructions.schema.properties).not.toHaveProperty("persona");
+      expect(instructions.schema).toHaveProperty("$defs.paths");
+      const saved = await call<ProjectConfigDescription>("config", {
+        ...context, method: "patch", revision: instructions.revision, projectRevision: instructions.projectRevision,
+        patch: { instructionGlobs: ["PROJECT.md"] },
+      });
+      expect(saved.values).toEqual({ instructionGlobs: ["PROJECT.md"] });
+      const staleSibling = await post("config", {
+        method: "patch", plugin, projectId: projectA.id, revision: reset.revision,
+        projectRevision: reset.projectRevision, patch: { utilityModelEnabled: true },
+      });
+      expect(staleSibling.status).toBe(409);
+      const shared = await call<ProjectConfigDescription>("config", { plugin: context.plugin, method: "describe" });
+      expect(shared.writable).toBeFalse();
+      expect(shared.values.instructionGlobs).toEqual(instructions.inherited?.instructionGlobs);
+    }
 
     const globalAfter = await call<ProjectConfigDescription>("config", { method: "describe", plugin });
     expect(globalAfter.revision).toBe(global.revision);
