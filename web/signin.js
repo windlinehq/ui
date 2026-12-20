@@ -237,17 +237,17 @@ const WindlineAuth = (() => {
   function providerPage(current) {
     const item = provider(at.provider);
     const label = current?.providerInfo?.label || item?.label || current?.info?.label || at.provider;
-    if (!current && auth.phase === "loading") return `${heading(`Sign in to Windline with ${label}`, "")}${stateCard("loading")}`;
-    if (!current || current.unavailable) return `${heading(`Sign in to Windline with ${label}`, "")}${stateCard("down", current)}`;
+    if (!current && auth.phase === "loading") return `${heading("Sign in to Windline", "")}${stateCard("loading")}`;
+    if (!current || current.unavailable) return `${heading("Sign in to Windline", "")}${stateCard("down", current)}`;
     const flow = current.flow;
     if (flow === "credentials" && current.continuation) {
       return `${heading(current.form.title || "One more step", current.form.description || `Using ${label}`)}${credentialsPanel(current)}`;
     }
     const sub = current.form?.description || (flow === "redirect" ? `You'll sign in on ${label}'s page, then come back here.`
-      : flow === "device_code" ? "Confirm this sign-in from another device." : "Use your account for this Windline server.");
+      : flow === "device_code" ? `Confirm this ${label} sign-in from another device.` : `Use your ${label} credentials for this server.`);
     const body = flow === "credentials" ? credentialsPanel(current) : flow === "redirect" ? redirectPanel({ ...current, providerInfo: { label } })
       : flow === "device_code" ? devicePanel(current) : stateCard("down", current);
-    return `${heading(current.form?.title || `Sign in to Windline with ${label}`, sub)}${body}`;
+    return `${heading(current.form?.title || "Sign in to Windline", sub)}${body}`;
   }
 
   function view() {
