@@ -356,23 +356,46 @@ function handleEvent(event) {
         live.deltas.push(...added);
         live.seq = event.seq;
         for (const delta of added) if (delta.type === "usage") setUsage(session(id), delta.usage);
-        const index = state.turns[id].findIndex((t) => t.runId === event.runId);
+        const turns = state.turns[id] || [];
+        const index = turns.findIndex((t) => t.runId === event.runId);
         if (index >= 0 && added.every((d) => d.type === "text_delta")) {
-          const turn = state.turns[id][index];
+          const turn = turns[index];
           const tail = turn.blocks.at(-1);
           const chunk = added.map((d) => d.text).join("");
           if (tail?.p !== undefined) tail.p += chunk;
           else turn.blocks.push({ p: chunk });
           scheduleStreamTurn(session(id), index);
+        } else if (index >= 0 && added.every((d) => d.type === "usage")) {
+          const turn = turns[index];
+          for (const delta of added) turn.usage = { ...delta.usage };
+          window.wl?.updateContext(session(id));
+        } else if (index >= 0 && added.every((d) => d.type === "reasoning_delta" || d.type === "usage")) {
+          const turn = turns[index];
+          const prior = h.live.deltas.slice(0, h.live.deltas.length - added.length).reverse()
+            .find((delta) => delta.type !== "usage");
+          // A text delta may still be pending as commentary in Transcript.map(). Keep that path
+          // on the full reducer; reasoning-only tails can update their existing turn in place.
+          if (prior?.type !== "text_delta") {
+            const reasoning = added.filter((delta) => delta.type === "reasoning_delta").map((delta) => delta.text).join("");
+            if (reasoning) {
+              const last = turn.steps.at(-1);
+              if ((prior?.type === "reasoning_delta" || !prior) && last?.kind === "think") last.output = (last.output || "") + reasoning;
+              else turn.steps.push({ kind: "think", label: "Reasoning", output: reasoning });
+            }
+            for (const delta of added) if (delta.type === "usage") turn.usage = { ...delta.usage };
+            const article = document.querySelector('#scroll article[data-turn="' + index + '"]');
+            const work = article?.querySelector(".trace, .inline-work");
+            if (work) Motion.patchNode(work, trace(session(id), turn), { animate: false, flip: false });
+            else if (article) Motion.patchNode(article, turnHtml(session(id), turn, index), { animate: false, flip: false });
+            else render({ flip: false });
+            window.wl?.updateContext(session(id));
+          } else {
+            rebuild(id);
+            render({ flip: false });
+          }
         } else {
           rebuild(id);
-          const turn = state.turns[id][index];
-          const article = document.querySelector('#scroll article[data-turn="' + index + '"]');
-          if (turn && article && added.every((d) => d.type === "reasoning_delta")) {
-            const box = document.createElement("template");
-            box.innerHTML = turnHtml(session(id), turn, index);
-            Motion.patchRegion(article, box.content.firstElementChild.innerHTML, { animate: false, flip: false });
-          } else render({ flip: false });
+          render({ flip: false });
         }
         return;
       }

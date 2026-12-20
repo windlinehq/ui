@@ -380,6 +380,9 @@ code, kbd, .mono { font-family: var(--mono); font-size: .9em; }
 .turn + .turn { margin-top: 36px; }
 .prose, .composer textarea { font-size: var(--chat-size); }
 .prose { overflow-wrap: break-word; }
+.md-stream-shell, .md-stream-stable, .md-stream-tail { display: contents; }
+.prose > .md-stream-shell > .md-stream-tail > :last-child { margin-bottom: 0; }
+.prose > .md-stream-shell[data-tail-empty="1"] > .md-stream-stable > :last-child { margin-bottom: 0; }
 .prompt {
   width: fit-content; max-width: 80%; margin-left: auto;
   position: relative; padding: 10px 14px; border-radius: var(--r-surface); background: var(--selected);

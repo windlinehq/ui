@@ -122,24 +122,12 @@ const StreamFx = (() => {
     unwrap(root);
   }
 
-  // Morphs `root` to `html`, animating what the frame added. Use instead of Motion.patchRegion for
-  // prose that is streaming in.
-  function patch(root, html) {
-    const s = stateOf(root);
-    unwrap(root);
-    const before = length(root);
-    const watch = new MutationObserver(() => {});
-    watch.observe(root, { childList: true, subtree: true });
-    Motion.patchRegion(root, html, { animate: false, flip: false });
-    const records = watch.takeRecords();
-    watch.disconnect();
+  function finish(root, s, before, records) {
     const total = length(root);
-
     const t = now();
     if (s.last) s.gap = s.gap * 0.7 + Math.min(250, t - s.last) * 0.3;
     s.last = t;
 
-    // Drop finished pieces. If the text shrank, the markup was rewritten; let it all settle.
     if (total < before) s.pieces = [];
     s.pieces = s.pieces.filter((p) => p.born + p.delay + FADE > t && p.end <= total);
 
@@ -165,5 +153,45 @@ const StreamFx = (() => {
     } else s.timer = 0;
   }
 
-  return { patch, settle };
+  // Morphs `root` to `html`, animating what the frame added. Use instead of Motion.patchRegion for
+  // prose that is streaming in.
+  function patch(root, html) {
+    const s = stateOf(root);
+    unwrap(root);
+    const before = length(root);
+    const watch = new MutationObserver(() => {});
+    watch.observe(root, { childList: true, subtree: true });
+    Motion.patchRegion(root, html, { animate: false, flip: false });
+    const records = watch.takeRecords();
+    watch.disconnect();
+    finish(root, s, before, records);
+  }
+
+  function patchStream(root, { stableEnd, stableHtml, stableAppend, tailHtml }) {
+    const stable = root?.querySelector(":scope > .md-stream-stable");
+    const tailRoot = root?.querySelector(":scope > .md-stream-tail");
+    if (!root || !stable || !tailRoot) return;
+    const s = stateOf(root);
+    unwrap(root);
+    const before = length(root);
+    const watch = new MutationObserver(() => {});
+    watch.observe(root, { childList: true, subtree: true });
+
+    const oldEnd = Number(root.dataset.stableEnd) || 0;
+    if (stableEnd < oldEnd) Motion.patchRegion(stable, stableHtml, { animate: false, flip: false });
+    else if (stableAppend) {
+      const template = document.createElement("template");
+      template.innerHTML = stableAppend;
+      stable.append(template.content);
+    }
+    Motion.patchRegion(tailRoot, tailHtml, { animate: false, flip: false });
+    root.dataset.stableEnd = String(stableEnd);
+    root.dataset.tailEmpty = tailHtml ? "0" : "1";
+
+    const records = watch.takeRecords();
+    watch.disconnect();
+    finish(root, s, before, records);
+  }
+
+  return { patch, patchStream, settle };
 })();

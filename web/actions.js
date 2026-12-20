@@ -449,6 +449,7 @@ async function openFile(path, line, web = false) {
   } catch (error) {
     tab.error = error.message;
   }
+  tab.version = (tab.version || 0) + 1;
   await language;
   tab.loading = false;
   if (pane === state.viewer && pane.open && pane.active === tab) showPreview(tab);

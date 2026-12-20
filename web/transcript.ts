@@ -1,4 +1,4 @@
-import { markdown } from "./markdown/md-render";
+import { markdown, markdownStable, markdownStream } from "./markdown/md-render";
 import { fileRef, safePath } from "./markdown/file-ref";
 import type { AgentInterruption, Message, MessagePart, ModelRef, RunRecord, ToolResult, TurnStreamDelta } from "@windline/sdk";
 
@@ -87,7 +87,7 @@ interface MutableTurn extends TranscriptTurn {
   breakBefore?: boolean;
 }
 
-export { markdown };
+export { markdown, markdownStable, markdownStream };
 
 /**
  * Convert SDK history and one optional direct stream into the compact turn model used by the UI.
@@ -202,8 +202,7 @@ export function map(
       registerFile(file, undefined, isEdit);
     }
     if (input !== undefined && fileTool) {
-      collectInputFiles(input, (path, diff) => registerFile(path, diff, isEdit));
-      const diff = inputDiffSummary(input);
+      const diff = collectInputFiles(input, (path, patch) => registerFile(path, patch, isEdit));
       if (diff) step.diff = diffLabel(diff);
     }
     if (provider && !step.detail) step.detail = provider;
@@ -536,9 +535,8 @@ function applyToolResult(
   step.output = [commandText(step.input, step.toolName), output].filter(Boolean).join("\n\n");
   const exit = findExitCode(output);
   if (exit !== undefined) step.exit = exit;
-  const diff = outputDiffSummary(output);
+  const diff = extractChangedFiles(output, registerFile);
   if (diff) step.diff = diffLabel(diff);
-  extractChangedFiles(output, registerFile);
 }
 
 // Live results include schemas. History keeps just the names and truncation flag.
@@ -598,12 +596,22 @@ function toolKind(name: string, input: unknown): string {
   return "tool";
 }
 
-function collectInputFiles(input: unknown, add: (path: unknown, diff?: string, produced?: boolean) => void): void {
+function collectInputFiles(input: unknown, add: (path: unknown, diff?: string, produced?: boolean) => void): { add: number; del: number } | undefined {
   let visited = 0;
+  const totals = { add: 0, del: 0 };
+  let found = false;
   const walk = (value: unknown, depth: number): void => {
     if (depth > 6 || visited++ > 300) return;
     if (typeof value === "string") {
-      extractChangedFiles(value, add);
+      const change = extractChangedFiles(value, add) || (() => {
+        const lines = parseDiffLines(value);
+        return lines ? countChanges(lines) : undefined;
+      })();
+      if (change) {
+        totals.add += change.add;
+        totals.del += change.del;
+        found ||= change.add + change.del > 0;
+      }
       return;
     }
     if (Array.isArray(value)) {
@@ -618,6 +626,7 @@ function collectInputFiles(input: unknown, add: (path: unknown, diff?: string, p
     for (const child of Object.values(value)) walk(child, depth + 1);
   };
   walk(input, 0);
+  return found ? totals : undefined;
 }
 
 function firstPath(value: unknown, depth = 0): string | undefined {
@@ -652,7 +661,7 @@ function collectMarkdownReferences(text: string, add: (path: unknown) => void): 
   }
 }
 
-function extractChangedFiles(text: string, add: (path: unknown, diff?: string, produced?: boolean) => void): void {
+function extractChangedFiles(text: string, add: (path: unknown, diff?: string, produced?: boolean) => void): { add: number; del: number } | undefined {
   const patchHeaders = [...text.matchAll(/^\*\*\* (?:Add|Update|Delete) File:\s*(.+?)\s*$/gm)];
   for (let index = 0; index < patchHeaders.length; index++) {
     const match = patchHeaders[index];
@@ -703,9 +712,17 @@ function extractChangedFiles(text: string, add: (path: unknown, diff?: string, p
       end++;
     add(path, lines.slice(start, end).join("\n"), true);
   }
+  return outputDiffSummary(text);
 }
 
+const parsedDiffs = new Map<string, DiffLine[]>();
 function parseDiffLines(diff: string): DiffLine[] | undefined {
+  const cached = parsedDiffs.get(diff);
+  if (cached) {
+    parsedDiffs.delete(diff);
+    parsedDiffs.set(diff, cached);
+    return cached;
+  }
   if (!diff || !/^(?:diff --git |--- |\+\+\+ |@@|\*\*\* |[+-])/m.test(diff)) return undefined;
   const output: DiffLine[] = [];
   let inPatch = false;
@@ -744,51 +761,23 @@ function parseDiffLines(diff: string): DiffLine[] | undefined {
       output.push(["", ""]);
     }
   }
-  return output.length ? output : undefined;
+  if (!output.length) return undefined;
+  // Repeated live transcript mapping sees the same immutable tool inputs. Keep a small LRU so
+  // those maps can reuse parsed line rows without retaining an unbounded session history.
+  if (diff.length <= 100_000) {
+    parsedDiffs.set(diff, output);
+    if (parsedDiffs.size > 24) parsedDiffs.delete(parsedDiffs.keys().next().value!);
+  }
+  return output;
 }
 
 function countChanges(lines: DiffLine[]): { add: number; del: number } {
-  return {
-    add: lines.filter(([kind]) => kind === "+").length,
-    del: lines.filter(([kind]) => kind === "-").length,
-  };
-}
-
-function inputDiffSummary(value: unknown): { add: number; del: number } | undefined {
-  const totals = { add: 0, del: 0 };
-  let found = false;
-  let visited = 0;
-  const walk = (item: unknown, depth: number): void => {
-    if (depth > 6 || visited++ > 300) return;
-    if (Array.isArray(item)) {
-      for (const child of item) walk(child, depth + 1);
-      return;
-    }
-    if (typeof item === "string") {
-      const lines = parseDiffLines(item);
-      if (lines) {
-        const count = countChanges(lines);
-        totals.add += count.add;
-        totals.del += count.del;
-        found ||= count.add + count.del > 0;
-      }
-      return;
-    }
-    if (!isRecord(item)) return;
-    for (const [key, child] of Object.entries(item)) {
-      if ((key === "diff" || key === "patch") && typeof child === "string") {
-        const lines = parseDiffLines(child);
-        if (lines) {
-          const count = countChanges(lines);
-          totals.add += count.add;
-          totals.del += count.del;
-          found ||= count.add + count.del > 0;
-        }
-      } else walk(child, depth + 1);
-    }
-  };
-  walk(value, 0);
-  return found ? totals : undefined;
+  let add = 0, del = 0;
+  for (const [kind] of lines) {
+    if (kind === "+") add++;
+    else if (kind === "-") del++;
+  }
+  return { add, del };
 }
 
 function outputDiffSummary(value: string): { add: number; del: number } | undefined {
@@ -860,14 +849,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const browserTranscript = { map, workRows, markdown, markdownStable, markdownStream };
+
 declare global {
   interface Window {
-    Transcript: {
-      map: typeof map;
-      workRows: typeof workRows;
-      markdown: typeof markdown;
-    };
+    Transcript: typeof browserTranscript;
   }
 }
 
-if (typeof window !== "undefined") window.Transcript = { map, workRows, markdown };
+if (typeof window !== "undefined") window.Transcript = browserTranscript;

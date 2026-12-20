@@ -339,6 +339,19 @@ const Motion = (() => {
     patch(el, html, { flip: false, ...opts });
   }
 
+  // Patch one existing element from its full markup without serializing its innerHTML first.
+  function patchNode(el, html, opts = {}) {
+    if (!el) return;
+    sharedTpl.innerHTML = html;
+    const next = sharedTpl.content.firstElementChild;
+    if (!next) { sharedTpl.innerHTML = ""; return; }
+    const animate = opts.animate !== false && el.childNodes.length > 0;
+    const ctx = { animate, way: opts.way || "rise", skipAttr: opts.skipAttr, entered: [] };
+    morphNode(el, next, ctx);
+    sharedTpl.innerHTML = "";
+    for (let i = 0; i < ctx.entered.length; i++) enterFx(ctx.entered[i], ctx);
+  }
+
   // Replays the swap-in on content changed in place.
   function enter(el, way = "rise") {
     if (!el) return;
@@ -398,5 +411,5 @@ const Motion = (() => {
     document.startViewTransition(fn);
   }
 
-  return { patch, patchRegion, enter, pop, glide, leave, collapse, indicator, crossfade, reduced };
+  return { patch, patchRegion, patchNode, enter, pop, glide, leave, collapse, indicator, crossfade, reduced };
 })();

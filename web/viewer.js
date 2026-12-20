@@ -4,6 +4,14 @@ window.WindlineViewer = (() => {
   const create = () => ({ open: false, tabs: [], active: null, list: false });
   const imagePath = /\.(?:png|jpe?g|gif|webp|svg)$/i;
   const glyph = { web: "globe", image: "image", file: "file" };
+  const objectIds = new WeakMap();
+  let nextObjectId = 1;
+  const objectId = (value) => {
+    if (!value || typeof value !== "object") return 0;
+    let id = objectIds.get(value);
+    if (!id) objectIds.set(value, (id = nextObjectId++));
+    return id;
+  };
   const name = (tab) => tab.host || tab.ref.split(/[\\/]/).at(-1) || tab.ref;
   const address = (tab) => tab.line ? tab.ref + ":" + tab.line : tab.ref;
 
@@ -40,7 +48,23 @@ window.WindlineViewer = (() => {
     return tab;
   }
 
-  function render(files, viewer) {
+  function signature(files, viewer) {
+    const tabs = viewer.tabs.map((tab, index) => [
+      index, objectId(tab), tab.kind, tab.ref, tab.mode || "", tab.line || 0, tab.version || 0,
+      !!tab.loading, tab.size || "",
+    ]);
+    const active = viewer.active;
+    const fileState = files.map((file) => [
+      file.path, file.change?.add || 0, file.change?.del || 0, !!file.produced, objectId(file.lines),
+    ]);
+    return JSON.stringify([viewer.list ? 1 : 0, active ? objectId(active) : 0, tabs, fileState,
+      active?.version || 0, active?.error || "", active?.image ? 1 : 0, active?.text == null ? "pending" : active.text.length,
+    ]);
+  }
+
+  function render(files, viewer, sig = signature(files, viewer)) {
+    const old = document.querySelector(".viewer");
+    if (old?.getAttribute("data-sig") === "viewer:" + sig) return "";
     const { active, tabs, list } = viewer;
     const file = active && files.find((f) => f.path === active.ref);
     const lines = file?.lines;
@@ -134,5 +158,5 @@ window.WindlineViewer = (() => {
     }
   }
 
-  return Object.freeze({ create, openTab, render, openWindow, markLinks });
+  return Object.freeze({ create, openTab, signature, render, openWindow, markLinks });
 })();

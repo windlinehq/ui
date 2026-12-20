@@ -201,6 +201,8 @@ function render(opts = {}) {
   const sc = $("#scroll");
   state.atBottom = sc ? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 48 : true;
   const viewerOpen = state.viewer.open && r.view === "session";
+  const viewerFiles = viewerOpen ? FILES[r.id] || [] : [];
+  const viewerSig = viewerOpen ? WindlineViewer.signature(viewerFiles, state.viewer) : "closed";
   const prevViewer = app.dataset.viewer;
   const viewerToggled = prevViewer && prevViewer !== (viewerOpen ? "open" : "closed");
   app.dataset.nav = state.nav;
@@ -217,7 +219,7 @@ function render(opts = {}) {
     <div class="stage">
       <main class="main">${r.view === "settings" ? mainSettings(r) : mainChat(r)}</main>
     </div>
-    <section class="viewer" aria-label="Link preview" ${viewerOpen ? "" : "inert"}>${viewerOpen ? WindlineViewer.render(FILES[r.id] || [], state.viewer) : ""}</section>
+    <section class="viewer" data-sig="viewer:${esc(viewerSig)}" aria-label="Link preview" ${viewerOpen ? "" : "inert"}>${viewerOpen ? WindlineViewer.render(viewerFiles, state.viewer, viewerSig) : ""}</section>
     <div class="drawer-scrim" data-act="drawer-close" aria-hidden="true"></div>`, {
     way,
     animate: !!prev && !app.classList.contains("is-booting"),
@@ -320,7 +322,11 @@ function statusOf(s) {
 
 function srow(s, r) {
   const cur = r.view === "session" && r.id === s.id;
-  return `<div class="srow" data-session="${s.id}" data-k="s:${s.id}" data-fx="row" ${cur ? 'aria-current="page"' : ""} ${s.unread ? "data-unread" : ""}>
+  const sig = sidebarChildren(s.id).length ? "" : ` data-sig="${esc(JSON.stringify([
+    s.id, s.title, rel(s.at), s.status || "", !!s.compacting, !!s.unread, cur,
+    s.parentSessionId || "", session(s.parentSessionId)?.title || "",
+  ]))}"`;
+  return `<div class="srow" data-session="${s.id}" data-k="s:${s.id}" data-fx="row"${sig} ${cur ? 'aria-current="page"' : ""} ${s.unread ? "data-unread" : ""}>
     <a href="#/s/${s.id}">${kidMark(s)}<span class="t">${esc(s.title)}</span>${statusOf(s)}<span class="when" data-k="when">${rel(s.at)}</span></a>
     <button class="ibtn sm more" data-act="row-menu" data-id="${s.id}" aria-label="Actions for ${esc(s.title)}" aria-haspopup="menu" aria-expanded="false">${icon("ellipsis")}</button>
   </div>`;
@@ -422,11 +428,15 @@ function conversation(s) {
   if (s.error) return `<p class="list-empty" role="alert">${esc(s.error)} <button class="btn" data-act="reload">Retry</button></p>`;
   if (!turns.length) return `<p class="list-empty" role="status">${histories.has(s.id)?"No messages yet.":"Loading messages…"}</p>` + kidLine(s,-1);
   const lastIdx = turns.length - 1;
+  const scroll = document.getElementById("scroll");
+  const existingTurns = scroll?.getAttribute("data-k") === `scroll:${s.id}`
+    ? new Map([...scroll.querySelectorAll("article.turn[data-turn]")].map((el) => [Number(el.dataset.turn), el]))
+    : null;
   const rows = turns.map((t, i) => {
     const day = new Date(t.at);
     const divider = i && day.toDateString() !== new Date(turns[i - 1].at).toDateString()
       ? `<div class="day" data-k="day-${i}">${FMT_DAY.format(day)}</div>` : "";
-    return divider + turnHtml(s, t, i, i === lastIdx) + summaryRow(t, i);
+    return divider + turnHtml(s, t, i, i === lastIdx, existingTurns?.get(i)) + summaryRow(t, i);
   });
   if (histories.get(s.id)?.more) rows.unshift('<button class="btn quiet earlier" data-act="older">Load earlier messages</button>');
   if (s.compacting) rows.push(`<div class="day" role="status">${icon("loader", "spin")}Compacting context…</div>`);
@@ -446,8 +456,8 @@ function replyUsage(usage) {
     `<span>${tokenCount.format(value)} ${label}</span>`).join("")}</div>`;
 }
 
-function turnSig(s, t, i, isLast, usage, interrupted) {
-  if (t.live || t.queued) return "";
+function turnSignature(s, t, i, isLast, usage, interrupted) {
+  if (t.live || t.queued) return null;
   const key = s.id + ":" + encodeURIComponent(t.messageId);
   const workMode = !state.settings.hideWork ? "inline" : state.openTraces.get(key) ? "open" : "closed";
   let openSteps = "";
@@ -460,10 +470,16 @@ function turnSig(s, t, i, isLast, usage, interrupted) {
   }
   const ref = t.model || s.model;
   const retryable = (t.stopped || t.failed) && !s.archived && canChange(s) && isLast ? 1 : 0;
-  return ` data-sig="${s.id}|${i}|${t.at}|${isLast}|${interrupted}|${t.blocks.length}|${t.steps?.length || 0}|${workMode}|${openSteps}|${s.archived ? 1 : 0}|${retryable}|${canChange(s)}|${esc(ref[0])}/${esc(ref[1])}|${state.settings.timeFormat}|${usage}|${esc(kidSig(s, i))}|${esc(t.lastMessageId)}|${t.live}|${!!t.failed}|${!!t.stopped}|${t.files ? t.files.map((f) => WindlineAttach._blobs.has(f.blobId) ? 1 : 0).join("") : ""}"`;
+  return JSON.stringify([
+    s.id, i, t.at, isLast, interrupted, !!t.interruption, t.blocks.length, t.steps?.length || 0,
+    workMode, openSteps, !!s.archived, retryable, canChange(s), ref[0], ref[1], state.settings.timeFormat,
+    usage, kidSig(s, i), t.lastMessageId, !!t.failed, !!t.stopped,
+    (t.files || []).map((f) => WindlineAttach._blobs.has(f.blobId) ? 1 : 0),
+    (t.replyFiles || []).map((f) => WindlineAttach._blobs.has(f.blobId) ? 1 : 0),
+  ]);
 }
 
-function turnHtml(s, t, i, isLast = false) {
+function turnHtml(s, t, i, isLast = false, existing = null) {
   const ref = t.model || s.model;
   const lbl = modelLabel(ref);
   const streaming = t.live;
@@ -471,7 +487,12 @@ function turnHtml(s, t, i, isLast = false) {
   const usage = done && state.settings.showTokenUsage && t.usage ? t.usage : null;
   const interrupted = !!(t.stopped && state.turns[s.id]?.[i + 1]?.interruption);
   const compact = interrupted && !t.blocks.length && !t.replyFiles?.length && !t.failed;
-  return `<article class="turn${t.interruption ? " job-turn" : ""}${compact ? " interrupted" : ""}" data-turn="${i}" data-k="t:${esc(t.messageId)}" data-fx="rise"${turnSig(s, t, i, isLast, usage ? esc(JSON.stringify(usage)) : "", interrupted)}>
+  const signature = turnSignature(s, t, i, isLast, usage ? JSON.stringify(usage) : "", interrupted);
+  const sigAttr = signature === null ? "" : ` data-sig="${esc(signature)}"`;
+  const head = `<article class="turn${t.interruption ? " job-turn" : ""}${compact ? " interrupted" : ""}" data-turn="${i}" data-k="t:${esc(t.messageId)}" data-fx="rise"${sigAttr}`;
+  if (signature !== null && existing?.getAttribute("data-k") === `t:${t.messageId}` && existing.getAttribute("data-sig") === signature)
+    return `${head}></article>`;
+  return `${head}>
     ${t.interruption ? interruptionRow(t) : `
     ${WindlineAttach.messageHtml(t.files, s.id, i)}${t.prompt ? `<div class="prompt prose">${cachedMarkdown(t, t.prompt) || esc(t.prompt)}</div>` : ""}
     <div class="prompt-meta"><time>${clock(t.at)}</time>
@@ -500,15 +521,30 @@ function turnHtml(s, t, i, isLast = false) {
 }
 
 const parsedMarkdown = new WeakMap();
+const streamedMarkdown = new WeakMap();
 function cachedMarkdown(owner, source) {
   const cached = parsedMarkdown.get(owner);
   if (cached?.source === source) return cached.html;
-  const html = Transcript.markdown(source);
+  const html = Transcript.markdownStable(source);
   parsedMarkdown.set(owner, { source, html });
   return html;
 }
+function streamParts(owner, source) {
+  const normalized = source.replace(/\r\n?/g, "\n");
+  const cached = streamedMarkdown.get(owner);
+  if (cached?.source === normalized) return cached;
+  const parts = Transcript.markdownStream(source, cached);
+  streamedMarkdown.set(owner, parts);
+  return parts;
+}
 function blocks(t) {
-  return t.blocks.map(b => cachedMarkdown(b, b.p)).join("");
+  return t.blocks.map((b, i) => {
+    if (t.live && i === t.blocks.length - 1) {
+      const parts = streamParts(b, b.p);
+      return `<div class="md-stream-shell" data-k="md-stream" data-stable-end="${parts.stableEnd}" data-tail-empty="${parts.tailHtml ? "0" : "1"}"><div class="md-stream-stable">${parts.stableHtml}</div><div class="md-stream-tail">${parts.tailHtml}</div></div>`;
+    }
+    return cachedMarkdown(b, b.p);
+  }).join("");
 }
 function replyText(t) { return t.blocks.map(b=>b.p).filter(Boolean).join("\n\n"); }
 
@@ -561,7 +597,7 @@ function workHtml(t, key) {
   const renderStep = j => step(steps[j], key + ":" + j, steps[j].running || thinking(j), j);
   return Transcript.workRows(steps).map(({ start, end, label, running, failed }) => {
     if (steps[start].kind === "commentary") {
-      return `<li class="work-text prose" data-k="text:${start}" data-fx="rise">${Transcript.markdown(steps[start].label)}</li>`;
+      return `<li class="work-text prose" data-k="text:${start}" data-fx="rise">${cachedMarkdown(steps[start], steps[start].label)}</li>`;
     }
     if (!label) return renderStep(start);
     const groupKey = key + ":group:" + start;
@@ -664,9 +700,6 @@ function composer(s) {
   const draft = state.drafts[dkey] || "";
   const blocker = modelBlocker(ref);
   const canSend = !blocker && (!!draft.trim() || WindlineAttach.has(dkey));
-  const ctx = s ? state.context[s.id] : 0;
-  const ctxLabel = ctx != null ? ctx + "% used" : s?.usage?.contextTokens != null
-    ? s.usage.contextTokens.toLocaleString() + " tokens used" : "usage not reported";
   const askHtml = interactionHtml(ask) + queueHtml(s);
   return `<div class="composer-wrap" data-k="composer">
     ${s ? `<button type="button" class="jump" data-act="jump" aria-label="Jump to latest" title="Jump to latest">${icon("arrow-down")}</button>` : ""}
@@ -689,13 +722,29 @@ function composer(s) {
         </button>
         ${approvalControl(s, dkey, busy)}
         <span class="grow"></span>
-        ${s ? `<button type="button" class="ibtn ctx-btn" data-act="context" aria-haspopup="dialog" aria-expanded="false" title="Context">${ring(ctx || 0)}<span class="sr">Context: ${esc(ctxLabel)}</span></button>` : ""}
+        ${s ? contextButton(s) : ""}
         ${busy ? `<button type="button" class="ibtn send stop" data-k="stop" data-fx="pop" data-act="stop" aria-label="Stop" title="Stop">${icon("square")}</button>` : ""}
         <button type="submit" class="ibtn send" data-k="send" data-fx="pop" aria-label="${busy ? "Queue message":"Send"}" title="${busy ? "Queue message":"Send"}" ${canSend && !sending.has(dkey) && !approvalChanges.has(dkey) && !s?.compacting && !WindlineAttach.busy(dkey) ? "" : "disabled"}>${icon("arrow-up")}</button>
       </div>
     </form>
     </div>
   </div>`;
+}
+
+function contextButton(s) {
+  const ctx = state.context[s.id];
+  const ctxLabel = ctx != null ? ctx + "% used" : s.usage?.contextTokens != null
+    ? s.usage.contextTokens.toLocaleString() + " tokens used" : "usage not reported";
+  return `<button type="button" class="ibtn ctx-btn" data-k="context:${s.id}" data-act="context" aria-haspopup="dialog" aria-expanded="false" title="Context">${ring(ctx || 0)}<span class="sr">Context: ${esc(ctxLabel)}</span></button>`;
+}
+
+function updateContextUsage(s) {
+  if (!s || state.route?.id !== s.id) return;
+  const button = $("#composer .ctx-btn");
+  if (button) Motion.patchNode(button, contextButton(s), {
+    animate: false,
+    skipAttr: (el, name) => el === button && name === "aria-expanded",
+  });
 }
 
 function approvalControl(s, dkey, busy) {
@@ -759,7 +808,13 @@ function afterRender(r) {
   const scroll = $("#scroll");
   if (scroll) {
     const fresh = !scroll._wired;
-    if (fresh) { scroll._wired = true; scroll.addEventListener("scroll", () => scheduleJumpState(scroll), { passive: true }); }
+    if (fresh) {
+      scroll._wired = true;
+      scroll.addEventListener("scroll", () => {
+        scroll._atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 48;
+        scheduleJumpState(scroll);
+      }, { passive: true });
+    }
     if (r.view === "session") {
       // A new session view opens at the latest turn; after that, new content keeps you at the bottom only if you were there.
       if (fresh) scroll.scrollTop = histories.get(r.id)?.scrollTop ?? scroll.scrollHeight;
@@ -820,11 +875,19 @@ function afterRender(r) {
 function jumpState(scroll) {
   const btn = $(".jump");
   if (!btn) return;
-  const shown = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight > Math.max(200, scroll.clientHeight * 0.35);
+  const remaining = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
+  scroll._atBottom = remaining <= 48;
+  const shown = remaining > Math.max(200, scroll.clientHeight * 0.35);
   if (btn._shown !== shown) {
     btn._shown = shown;
     btn.classList.toggle("is-shown", shown);
   }
+  scroll._showJump = (value) => {
+    if (btn._shown !== value) {
+      btn._shown = value;
+      btn.classList.toggle("is-shown", value);
+    }
+  };
 }
 function scheduleJumpState(scroll) {
   if (scroll._jRaf) return;
@@ -1615,14 +1678,34 @@ function scheduleStreamTurn(s, turnIndex) {
     if (!turn) return;
     const prose = $(`#scroll article[data-turn="${job.turnIndex}"] .reply > .prose`);
     if (!prose) { rerenderSession(job.s); return; }
+    const streamRoot = $(":scope > .md-stream-shell", prose);
+    const block = turn.blocks.at(-1);
+    if (!streamRoot || block?.p === undefined) { rerenderSession(job.s); return; }
+    const parts = streamParts(block, block.p);
+    const oldStableEnd = Number(streamRoot.dataset.stableEnd) || 0;
+    const stableAppend = parts.stableEnd < oldStableEnd ? null
+      : parts.stableEnd > oldStableEnd ? Transcript.markdownStable(parts.source.slice(oldStableEnd, parts.stableEnd)) : "";
     const sc = $("#scroll");
-    const stick = sc ? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 48 : false;
-    StreamFx.patch(prose, blocks(turn));
+    const stick = sc ? (sc._atBottom ?? (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 48)) : false;
+    StreamFx.patchStream(streamRoot, {
+      stableEnd: parts.stableEnd,
+      stableHtml: parts.stableHtml,
+      stableAppend,
+      tailHtml: parts.tailHtml,
+    });
     window.WindlineThemeEffects?.pulseThemeEffect();
     if (state.viewer.open) WindlineViewer.markLinks(state.viewer.active, prose);
-    if (sc && stick && state.settings.autoScroll) sc.scrollTop = sc.scrollHeight;
-    if (sc) jumpState(sc);
-    if (sc) queueFade(sc);
+    if (sc && stick && state.settings.autoScroll) {
+      sc._atBottom = true;
+      sc._showJump?.(false);
+      if (!sc._scrollLatestRaf) sc._scrollLatestRaf = requestAnimationFrame(() => {
+        sc._scrollLatestRaf = 0;
+        if (sc.isConnected && sc._atBottom) sc.scrollTop = 1e9;
+      });
+    } else if (sc) {
+      scheduleJumpState(sc);
+      if (stick && !state.settings.autoScroll) queueFade(sc);
+    }
   });
 }
 
@@ -1697,7 +1780,7 @@ WindlineAttach.init({
 });
 
 // Hooks for the render scripts and live transport.
-window.wl = { state, render, renderSideOnly, scheduleStreamTurn, go, openFile, setNav, toast, greeting };
+window.wl = { state, render, renderSideOnly, scheduleStreamTurn, updateContext: updateContextUsage, go, openFile, setNav, toast, greeting };
 
 // The first frame lands in place: nothing transitions in from the stylesheet's defaults.
 applyTheme();

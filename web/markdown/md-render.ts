@@ -86,9 +86,27 @@ function renderMath(text: string, display: boolean): string {
 const copyButton = '<button type="button" class="ibtn sm code-copy" data-act="copy" aria-label="Copy code" title="Copy code">' +
   '<svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>';
 
-function renderBlocks(blocks: Block[]): string {
+function blockSignature(html: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x9e3779b9;
+  for (let i = 0; i < html.length; i++) {
+    const code = html.charCodeAt(i);
+    a = Math.imul(a ^ code, 0x01000193);
+    b = Math.imul(b ^ (code + i), 0x85ebca6b);
+  }
+  return `${html.length.toString(36)}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+}
+
+function stampBlock(html: string): string {
+  const end = html.indexOf(">");
+  if (!html.startsWith("<") || end < 0) return html;
+  return html.slice(0, end) + ` data-sig="${blockSignature(html)}"` + html.slice(end);
+}
+
+function renderBlocks(blocks: Block[], signatures = false): string {
   return blocks.map((block) => {
-    switch (block.type) {
+    const html = (() => {
+      switch (block.type) {
       case "pre": {
         const source = escape(block.text);
         const lang = block.language && escape(block.language);
@@ -127,10 +145,104 @@ function renderBlocks(blocks: Block[]): string {
         return "<hr>";
       case "p":
         return `<p>${renderInlines(block.children)}</p>`;
-    }
+      }
+      return "";
+    })();
+    return signatures ? stampBlock(html) : html;
   }).join("");
 }
 
 export function markdown(text: string): string {
   return renderBlocks(parseMarkdown(text, { emojiShortcodes: true }));
+}
+
+export function markdownStable(text: string): string {
+  return renderBlocks(parseMarkdown(text, { emojiShortcodes: true }), true);
+}
+
+export interface MarkdownStreamCache {
+  source: string;
+  stableEnd: number;
+  stableHtml: string;
+}
+
+export interface MarkdownStreamParts extends MarkdownStreamCache {
+  tailHtml: string;
+}
+
+const STREAM_FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const STREAM_DETAILS = /^ {0,3}<details(?: open)?>/i;
+const STREAM_DETAILS_END = /<\/details>\s*$/i;
+const STREAM_DISPLAY = /^ {0,3}(\$\$|\\\[)(.*)$/;
+const STREAM_GLOBAL_DEF = /^ {0,3}\[(?:\^[^\]\s]+|[^\]\r\n]+)\]:/m;
+
+function topLevelStreamLine(line: string): boolean {
+  if (!line || /^\s/.test(line)) return false;
+  return !/^(?:>|[-*+]\s|\d{1,9}[.)]\s)/.test(line);
+}
+
+function completedMarkdownPrefix(text: string): number {
+  if (STREAM_GLOBAL_DEF.test(text)) return 0;
+  const lines = text.split("\n");
+  const starts: number[] = [];
+  let offset = 0;
+  for (const line of lines) { starts.push(offset); offset += line.length + 1; }
+  let stableEnd = 0;
+  let fence: { ch: string; len: number } | null = null;
+  let displayEnd: string | null = null;
+  let details = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string;
+    if (!line.trim() && !fence && !displayEnd && !details) {
+      let next = i + 1;
+      while (next < lines.length && !(lines[next] as string).trim()) next++;
+      if (next < lines.length && topLevelStreamLine(lines[next] as string)) stableEnd = starts[next] as number;
+    }
+
+    if (fence) {
+      const start = line.search(/[^ ]/);
+      if (start >= 0 && start <= 3 && line[start] === fence.ch) {
+        let end = start + 1;
+        while (line[end] === fence.ch) end++;
+        if (end - start >= fence.len && line.slice(end).trim() === "") fence = null;
+      }
+      continue;
+    }
+    const openedFence = STREAM_FENCE.exec(line);
+    if (openedFence) {
+      const marker = openedFence[1] as string;
+      fence = { ch: marker[0] as string, len: marker.length };
+      continue;
+    }
+    if (displayEnd) {
+      if (line.trimEnd().endsWith(displayEnd)) displayEnd = null;
+      continue;
+    }
+    const display = STREAM_DISPLAY.exec(line);
+    if (display) {
+      const end = display[1] === "$$" ? "$$" : "\\]";
+      if (!line.slice(display[1].length).trimEnd().endsWith(end)) displayEnd = end;
+      continue;
+    }
+    if (STREAM_DETAILS.test(line)) details++;
+    if (details && STREAM_DETAILS_END.test(line)) details--;
+  }
+  return stableEnd;
+}
+
+/** Reparse only the unfinished markdown suffix while the source grows by appending text. */
+export function markdownStream(text: string, previous?: MarkdownStreamCache): MarkdownStreamParts {
+  const source = text.replace(/\r\n?/g, "\n");
+  const hasGlobalDef = STREAM_GLOBAL_DEF.test(source);
+  const stableEnd = hasGlobalDef ? 0 : completedMarkdownPrefix(source);
+  const oldStableEnd = previous?.stableEnd || 0;
+  const canAppend = previous !== undefined && source.startsWith(previous.source) && !hasGlobalDef && stableEnd >= oldStableEnd;
+  const stableAppend = canAppend && stableEnd > oldStableEnd ? markdownStable(source.slice(oldStableEnd, stableEnd)) : "";
+  const stableHtml = canAppend ? (previous?.stableHtml || "") + stableAppend : stableEnd ? markdownStable(source.slice(0, stableEnd)) : "";
+  return {
+    source,
+    stableEnd,
+    stableHtml,
+    tailHtml: markdownStable(source.slice(stableEnd)),
+  };
 }
