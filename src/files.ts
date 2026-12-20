@@ -2,6 +2,8 @@ import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { relative, resolve, isAbsolute, sep } from "node:path";
 
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+
 // Keep filesystem errors out of browser responses.
 export class PreviewPathError extends Error {}
 
@@ -43,7 +45,7 @@ export async function readPreview(
     if (stat.nlink > 1 && options.allowHardlinkedFiles !== true)
       throw new PreviewFileError("This file has multiple hard links. Open a standalone copy to preview it.");
     if (stat.size > 1_048_576) throw new PreviewFileError("This file exceeds the 1 MiB preview limit.");
-    const buf = Buffer.alloc(stat.size);
+    const buf = Buffer.allocUnsafe(stat.size);
     const { bytesRead } = await handle.read(buf);
     if (bytesRead !== stat.size) throw new Error("Incomplete read");
     const type = imageType(path, buf);
@@ -51,7 +53,7 @@ export async function readPreview(
     const unsupported = "The viewer supports UTF-8 text and PNG, JPEG, GIF, WebP or SVG images.";
     if (buf.includes(0)) throw new PreviewFileError(unsupported);
     try {
-      return { text: new TextDecoder("utf-8", { fatal: true }).decode(buf) };
+      return { text: utf8Decoder.decode(buf) };
     } catch {
       throw new PreviewFileError(unsupported);
     }

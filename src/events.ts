@@ -1,6 +1,10 @@
 import type { EventEnd, TurnStreamDelta } from "@windline/sdk";
 
-type Client = { user: string; send: (value: unknown) => void; close: () => void };
+const encoder = new TextEncoder();
+const PING = encoder.encode('data: {"type":"ping"}\n\n');
+const READY = encoder.encode('data: {"type":"ready"}\n\n');
+
+type Client = { user: string; sendRaw: (frame: Uint8Array) => void; close: () => void };
 type Stream = {
   user: string;
   sessionId: string;
@@ -14,19 +18,25 @@ type Stream = {
 // submitter and can be recovered from memory while the turn is running.
 export class Events {
   private clients = new Set<Client>();
+  private clientsByUser = new Map<string, Set<Client>>();
   private active = new Map<string, Stream>();
-  private timer = setInterval(() => this.send({ type: "ping" }), 15_000);
+  private timer = setInterval(() => this.sendFrame(PING), 15_000);
 
   connect(user: string, authorized: () => boolean, signal: AbortSignal) {
     const clients = this.clients;
+    const clientsByUser = this.clientsByUser;
     let client: Client;
-    const encoder = new TextEncoder();
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
         client = {
           user,
           close() {
             if (!clients.delete(client)) return;
+            const group = clientsByUser.get(user);
+            if (group) {
+              group.delete(client);
+              if (group.size === 0) clientsByUser.delete(user);
+            }
             signal.removeEventListener("abort", client.close);
             try {
               controller.close();
@@ -34,18 +44,24 @@ export class Events {
               /* disconnected */
             }
           },
-          send(value) {
+          sendRaw(frame) {
             if (!authorized() || (controller.desiredSize ?? 0) < -128) return client.close();
             try {
-              controller.enqueue(encoder.encode("data: " + JSON.stringify(value) + "\n\n"));
+              controller.enqueue(frame);
             } catch {
               client.close();
             }
           },
         };
         clients.add(client);
+        let group = clientsByUser.get(user);
+        if (!group) {
+          group = new Set();
+          clientsByUser.set(user, group);
+        }
+        group.add(client);
         signal.addEventListener("abort", client.close, { once: true });
-        client.send({ type: "ready" });
+        client.sendRaw(READY);
       },
       cancel() {
         client.close();
@@ -56,8 +72,28 @@ export class Events {
     });
   }
 
+  private sendFrame(frame: Uint8Array, user?: string) {
+    if (user !== undefined) {
+      const group = this.clientsByUser.get(user);
+      if (!group) return;
+      for (const c of group) c.sendRaw(frame);
+      return;
+    }
+    if (this.clients.size === 0) return;
+    for (const c of this.clients) c.sendRaw(frame);
+  }
+
   send(value: unknown, user?: string) {
-    for (const c of this.clients) if (user === undefined || c.user === user) c.send(value);
+    if (user !== undefined) {
+      const group = this.clientsByUser.get(user);
+      if (!group) return;
+      const frame = encoder.encode("data: " + JSON.stringify(value) + "\n\n");
+      for (const c of group) c.sendRaw(frame);
+      return;
+    }
+    if (this.clients.size === 0) return;
+    const frame = encoder.encode("data: " + JSON.stringify(value) + "\n\n");
+    for (const c of this.clients) c.sendRaw(frame);
   }
 
   snapshot(user: string, runId?: string) {
@@ -72,37 +108,47 @@ export class Events {
     start: (onDelta: (delta: TurnStreamDelta) => void) => Promise<T>,
   ) {
     const stream: Stream = { user, sessionId, runId: "", deltas: [], seq: 0, size: 0 };
+    const sessionIdJson = JSON.stringify(sessionId);
+    let runIdJson = "";
     let finished = false;
-    let pending: TurnStreamDelta[] = [];
+    let pendingRaw: string[] = [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
       timer = undefined;
-      if (!stream.runId || !pending.length) return;
-      this.send({ type: "delta", sessionId, runId: stream.runId, seq: stream.seq, deltas: pending }, user);
-      pending = [];
+      if (!stream.runId || !pendingRaw.length) return;
+      const group = this.clientsByUser.get(user);
+      if (group) {
+        const frame = encoder.encode(
+          `data: {"type":"delta","sessionId":${sessionIdJson},"runId":${runIdJson},"seq":${stream.seq},"deltas":[${pendingRaw.join(",")}]}\n\n`,
+        );
+        for (const c of group) c.sendRaw(frame);
+      }
+      pendingRaw = [];
     };
     const result = await start((delta) => {
       if (finished) return;
       if (delta.type === "finish") {
         finished = true;
         clearTimeout(timer);
-        pending = [];
+        pendingRaw = [];
         if (stream.runId) this.active.delete(stream.runId);
         this.send({ type: "session", sessionId }, user);
         return;
       }
-      const size = JSON.stringify(delta).length;
+      const raw = JSON.stringify(delta);
+      const size = raw.length;
       if (stream.size + size > 4_000_000) return; // durable history replaces the preview
       stream.size += size;
       stream.seq++;
       stream.deltas.push(delta);
-      pending.push(delta);
+      pendingRaw.push(raw);
       timer ??= setTimeout(flush, 32);
     });
     stream.runId = result.runId;
+    runIdJson = JSON.stringify(result.runId);
     if (!finished) this.active.set(result.runId, stream);
     this.send({ type: "session", sessionId }, user);
-    if (pending.length) timer ??= setTimeout(flush, 32);
+    if (pendingRaw.length) timer ??= setTimeout(flush, 32);
     return result;
   }
 
@@ -143,6 +189,7 @@ export class Events {
   close() {
     clearInterval(this.timer);
     for (const c of this.clients) c.close();
+    this.clientsByUser.clear();
     this.active.clear();
   }
 }

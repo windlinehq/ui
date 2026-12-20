@@ -202,10 +202,16 @@ async function projectDescription(
   save?: { revision: number; projectRevision: number | null },
 ): Promise<ScopedConfigDescription> {
   const { agent, auth } = agentSettings(ctx, token);
-  let state = projectState(await agent.call("getProjectConfig", project, plugin, auth));
+  const [stateResult, baseResult] = await Promise.allSettled([
+    agent.call("getProjectConfig", project, plugin, auth),
+    ctx.config.describe(token, plugin),
+  ]);
+  if (stateResult.status === "rejected") throw stateResult.reason;
+  let state = projectState(stateResult.value);
   if (save && state.revision !== save.projectRevision)
     throw new Error("Config context revision is stale. Reload and retry.");
-  const base = await ctx.config.describe(token, plugin);
+  if (baseResult.status === "rejected") throw baseResult.reason;
+  const base = baseResult.value;
   if (save && base.revision !== save.revision)
     throw new Error("Configuration revision is stale. Reload and retry.");
   // Dynamic choices follow the proposed values. The form keeps the saved
@@ -222,8 +228,14 @@ async function projectDescription(
 
 async function projectList(ctx: PluginContext, token: string, project: string, includeTitles: boolean) {
   const { agent, auth } = agentSettings(ctx, token);
-  if (!await agent.call("getProject", project, auth)) throw new TypeError("Project is unavailable.");
-  const headings = await ctx.config.list(token, { includeTitles: true, contextualOnly: true });
+  const [projectResult, headingsResult] = await Promise.allSettled([
+    agent.call("getProject", project, auth),
+    ctx.config.list(token, { includeTitles: true, contextualOnly: true }),
+  ]);
+  if (projectResult.status === "rejected") throw projectResult.reason;
+  if (!projectResult.value) throw new TypeError("Project is unavailable.");
+  if (headingsResult.status === "rejected") throw headingsResult.reason;
+  const headings = headingsResult.value;
   return includeTitles ? headings : headings.map(({ plugin }) => plugin);
 }
 

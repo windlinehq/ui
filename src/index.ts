@@ -77,22 +77,29 @@ async function start(ctx: PluginContext) {
         headers: { "Cache-Control": "no-store" },
       });
     }
-    if (op === "events")
-      return events.connect(identity.userId, () => auth.verify(req)?.token === identity.token, req.signal);
+    if (op === "events") {
+      const sid = auth.sessionId(req);
+      return events.connect(
+        identity.userId,
+        () => sid !== null && auth.verifySession(sid, identity.token),
+        req.signal,
+      );
+    }
     if (op === "themes") {
       const body = (await req.json().catch(() => null)) as { action?: unknown; theme?: unknown; previous?: unknown } | null;
       const action = body?.action ?? "list";
-      if (action === "list") return Response.json(await library.refresh(), { headers: { "Cache-Control": "no-store" } });
+      if (action === "list") {
+        await library.refresh();
+        return library.response(req);
+      }
       if (action !== "save" && action !== "update" && action !== "delete") return error("Invalid theme action.", 400);
       const theme = validateTheme(body?.theme);
       const previous = body?.previous;
       if (theme === null || (action !== "save" && typeof previous !== "string")) return error("Invalid theme.", 400);
       try {
-        const themes =
-          action === "delete"
-            ? await library.remove(theme.id, previous as string)
-            : await library.save(theme, action === "update" ? (previous as string) : undefined);
-        return Response.json(themes, { headers: { "Cache-Control": "no-store" } });
+        if (action === "delete") await library.remove(theme.id, previous as string);
+        else await library.save(theme, action === "update" ? (previous as string) : undefined);
+        return library.response(req);
       } catch (cause) {
         if (cause instanceof ThemeConflict) return error(cause.message, 409);
         warn(ctx, `Could not write theme ${theme.id}: ${String(cause)}`);
@@ -111,10 +118,15 @@ async function start(ctx: PluginContext) {
       op !== "getMessageFile" &&
       data.length > 4096 &&
       /\bgzip\b/.test(req.headers.get("accept-encoding") ?? "")
-    )
-      return new Response(await compress(data, { level: 3 }), {
+    ) {
+      const body: BodyInit =
+        data.length <= 262_144
+          ? (Bun.gzipSync(Buffer.from(data), { level: 3 }) as BodyInit)
+          : ((await compress(data, { level: 3 })) as BodyInit);
+      return new Response(body, {
         headers: { "Content-Encoding": "gzip", "Content-Type": "application/json" },
       });
+    }
     return new Response(data, { headers: { "Content-Type": "application/json" } });
   }
 

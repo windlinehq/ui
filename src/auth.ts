@@ -21,6 +21,8 @@ const MAX_SESSIONS = 10_000;
 const MAX_VISITORS = 4_096;
 const MAX_BODY_BYTES = 32 * 1024;
 const RATE_WINDOW_MS = 15 * 60_000;
+const RATE_TTL_MS = 24 * 60 * 60_000;
+const PRUNE_INTERVAL_MS = 30_000;
 const MAX_BEGINS = 20;
 const MAX_COMPLETIONS = 30;
 const MAX_POLLS_PER_MINUTE = 30;
@@ -31,6 +33,7 @@ type PublicFlow = "credentials" | "redirect" | "device_code" | string;
 interface ProviderEntry {
   name: string;
   info: AuthProviderInfo;
+  form?: AuthForm;
 }
 
 interface Attempt {
@@ -126,14 +129,32 @@ function publicForm(form: AuthForm | undefined): AuthForm | undefined {
 function cookieValue(req: Request, name: string): string | null {
   const header = req.headers.get("cookie");
   if (!header) return null;
-  for (const part of header.split(";")) {
-    const split = part.indexOf("=");
-    if (split < 0 || part.slice(0, split).trim() !== name) continue;
-    try {
-      return decodeURIComponent(part.slice(split + 1).trim());
-    } catch {
-      return null;
+  const len = header.length;
+  const nameLen = name.length;
+  let start = 0;
+  while (start < len) {
+    let end = header.indexOf(";", start);
+    if (end === -1) end = len;
+    const eq = header.indexOf("=", start);
+    if (eq !== -1 && eq < end) {
+      let ns = start;
+      while (ns < eq && header.charCodeAt(ns) <= 32) ns++;
+      let ne = eq;
+      while (ne > ns && header.charCodeAt(ne - 1) <= 32) ne--;
+      if (ne - ns === nameLen && header.startsWith(name, ns)) {
+        let vs = eq + 1;
+        while (vs < end && header.charCodeAt(vs) <= 32) vs++;
+        let ve = end;
+        while (ve > vs && header.charCodeAt(ve - 1) <= 32) ve--;
+        const raw = header.slice(vs, ve);
+        try {
+          return raw.includes("%") ? decodeURIComponent(raw) : raw;
+        } catch {
+          return null;
+        }
+      }
     }
+    start = end + 1;
   }
   return null;
 }
@@ -203,9 +224,42 @@ export class Auth {
   private readonly attempts = new Map<string, Attempt>();
   private readonly sessions = new Map<string, BrowserSession>();
   private readonly rates = new Map<string, RateBucket>();
+  private lastFullPruneAt = 0;
+  private ratesMonotonic = true;
+  private lastRateTouchAt = -Infinity;
   private closed = false;
 
   constructor(private readonly ctx: PluginContext) {}
+
+  sessionId(req: Request): string | null {
+    return cookieValue(req, SESSION_COOKIE);
+  }
+
+  /** Verify an already-extracted session ID and expected token without re-parsing cookies. */
+  verifySession(id: string, expectedToken: string): boolean {
+    if (this.closed) return false;
+    const session = this.sessions.get(id);
+    if (!session || session.token !== expectedToken) return false;
+    const now = Date.now();
+    if (session.expiresAt !== null && session.expiresAt <= now) {
+      this.sessions.delete(id);
+      return false;
+    }
+    try {
+      const verified = this.ctx.tokens.verify(session.token);
+      if (
+        verified.userId !== session.userId ||
+        (verified.expiresAt !== null && verified.expiresAt <= now)
+      ) {
+        this.sessions.delete(id);
+        return false;
+      }
+      return true;
+    } catch {
+      this.sessions.delete(id);
+      return false;
+    }
+  }
 
   /** Resolve the signed-in Windline identity and verify revocation/expiry on every call. */
   verify(req: Request): { token: string; userId: string } | null {
@@ -267,7 +321,7 @@ export class Auth {
       const visitor = this.visitor(req);
       const headers = new Headers();
       if (!visitor.existing) appendCookie(headers, this.visitorCookie(visitor.id, req));
-      const rateResponse = this.rateLimit(req, visitor.id, url.pathname, headers);
+      const rateResponse = this.rateLimit(visitor.bucket, url.pathname, headers);
       if (rateResponse) return rateResponse;
 
       if (url.pathname === "/api/auth/resume") {
@@ -312,8 +366,17 @@ export class Auth {
       const value = (await handle.call(AUTH_REF, name, "describe")) as AuthProviderInfo;
       if (!isRecord(value) || !text(value.id, 256) || !text(value.label, 160) || !text(value.flow, 64))
         return null;
-      if (value.flow === "credentials") getAuthForm(value);
-      return { name, info: value };
+      let form: AuthForm | undefined;
+      if (value.flow === "credentials") {
+        form = getAuthForm(value);
+      } else if (value.flow === "redirect" || value.flow === "device_code") {
+        try {
+          form = getAuthForm(value);
+        } catch {
+          /* malformed provider form is omitted */
+        }
+      }
+      return { name, info: value, ...(form ? { form } : {}) };
     } catch {
       return null;
     }
@@ -327,27 +390,20 @@ export class Auth {
       warn(this.ctx, "Authentication provider discovery failed.");
       names = [];
     }
-    const found: Array<{ name: string; label: string; flow: PublicFlow; form?: AuthForm }> = [];
-    for (const name of names) {
-      if (!text(name, 256)) continue;
-      const entry = await this.readProvider(name, this.ctx.scopes.as(`discover-${opaqueId()}`));
-      if (!entry) {
-        found.push({ name, label: name, flow: "unavailable" });
-        continue;
-      }
-      if (!["credentials", "redirect", "device_code"].includes(entry.info.flow)) {
-        found.push({ name, label: entry.info.label, flow: "unavailable" });
-        continue;
-      }
-      let form: AuthForm | undefined;
-      try {
-        const candidate = getAuthForm(entry.info);
-        form = candidate ? publicForm(candidate) : undefined;
-      } catch {
-        /* malformed provider form is shown as unavailable */
-      }
-      found.push({ name, label: entry.info.label, flow: entry.info.flow, ...(form ? { form } : {}) });
-    }
+    const validNames = names.filter((name) => text(name, 256));
+    const entries = await Promise.all(
+      validNames.map((name) => this.readProvider(name, this.ctx.scopes.as(`discover-${opaqueId()}`))),
+    );
+    const found: Array<{ name: string; label: string; flow: PublicFlow; form?: AuthForm }> = validNames.map(
+      (name, index) => {
+        const entry = entries[index];
+        if (!entry) return { name, label: name, flow: "unavailable" };
+        if (!["credentials", "redirect", "device_code"].includes(entry.info.flow))
+          return { name, label: entry.info.label, flow: "unavailable" };
+        const form = entry.form ? publicForm(entry.form) : undefined;
+        return { name, label: entry.info.label, flow: entry.info.flow, ...(form ? { form } : {}) };
+      },
+    );
     const plugins = pluginMetadata(this.ctx, found.map(item => item.name));
     return json({ providers: found, plugins });
   }
@@ -359,7 +415,10 @@ export class Auth {
     visitorId: string,
   ): Promise<Response> {
     if (!text(body.provider, 256)) return errorJson("Invalid sign-in method.", 400, headers);
-    if (this.attempts.size >= MAX_ATTEMPTS) return errorJson("Sign-in is busy. Try again shortly.", 503, headers);
+    if (this.attempts.size >= MAX_ATTEMPTS) {
+      this.pruneAll(Date.now());
+      if (this.attempts.size >= MAX_ATTEMPTS) return errorJson("Sign-in is busy. Try again shortly.", 503, headers);
+    }
     const id = opaqueId();
     const handle = this.ctx.scopes.as(id);
     const entry = await this.readProvider(body.provider, handle);
@@ -543,8 +602,11 @@ export class Auth {
         this.attempts.delete(attempt.id);
         return errorJson("This sign-in method is unavailable.", 502, headers);
       }
-      if (this.sessions.size >= MAX_SESSIONS)
-        return errorJson("Too many active sessions. Try again later.", 503, headers);
+      if (this.sessions.size >= MAX_SESSIONS) {
+        this.pruneAll(Date.now());
+        if (this.sessions.size >= MAX_SESSIONS)
+          return errorJson("Too many active sessions. Try again later.", 503, headers);
+      }
       const previous = cookieValue(req, SESSION_COOKIE);
       if (previous) {
         const prior = this.sessions.get(previous);
@@ -660,15 +722,13 @@ export class Auth {
     }
   }
 
-  private visitor(req: Request): { id: string; existing: boolean } {
+  private visitor(req: Request): { id: string; existing: boolean; bucket: RateBucket } {
     const current = cookieValue(req, VISITOR_COOKIE);
     if (current && /^[A-Za-z0-9_-]{32,128}$/.test(current)) {
-      this.rateBucket(current);
-      return { id: current, existing: true };
+      return { id: current, existing: true, bucket: this.rateBucket(current) };
     }
     const id = opaqueId();
-    this.rateBucket(id);
-    return { id, existing: false };
+    return { id, existing: false, bucket: this.rateBucket(id) };
   }
 
   private visitorCookie(id: string, req: Request): string {
@@ -681,11 +741,13 @@ export class Auth {
     let bucket = this.rates.get(id);
     if (!bucket) {
       if (this.rates.size >= MAX_VISITORS) {
-        const oldest = [...this.rates.entries()].sort((a, b) => a[1].touchedAt - b[1].touchedAt)[0]?.[0];
-        if (oldest) this.rates.delete(oldest);
+        const oldest = this.rates.keys().next().value;
+        if (oldest !== undefined) this.rates.delete(oldest);
       }
       bucket = { startedAt: now, begins: 0, completions: 0, pollsStartedAt: now, polls: 0, touchedAt: now };
-      this.rates.set(id, bucket);
+    } else {
+      // Refresh LRU insertion order so the oldest-touched bucket stays at the front.
+      this.rates.delete(id);
     }
     if (now - bucket.startedAt >= RATE_WINDOW_MS) {
       bucket.startedAt = now;
@@ -697,11 +759,13 @@ export class Auth {
       bucket.polls = 0;
     }
     bucket.touchedAt = now;
+    if (now < this.lastRateTouchAt) this.ratesMonotonic = false;
+    else this.lastRateTouchAt = now;
+    this.rates.set(id, bucket);
     return bucket;
   }
 
-  private rateLimit(req: Request, visitorId: string, path: string, headers: Headers): Response | null {
-    const bucket = this.rateBucket(visitorId);
+  private rateLimit(bucket: RateBucket, path: string, headers: Headers): Response | null {
     if (path === "/api/auth/begin" && ++bucket.begins > MAX_BEGINS)
       return errorJson("Too many sign-in attempts. Try again later.", 429, headers);
     if (path === "/api/auth/complete" && ++bucket.completions > MAX_COMPLETIONS)
@@ -711,16 +775,36 @@ export class Auth {
     return null;
   }
 
-  private prune(): void {
-    const now = Date.now();
+  private pruneRates(now: number): void {
+    for (const [id, bucket] of this.rates) {
+      if (now - bucket.touchedAt > RATE_TTL_MS) {
+        this.rates.delete(id);
+      } else if (this.ratesMonotonic) {
+        break;
+      }
+    }
+    if (this.rates.size === 0) {
+      this.ratesMonotonic = true;
+      this.lastRateTouchAt = -Infinity;
+    }
+  }
+
+  private pruneAll(now: number): void {
+    this.lastFullPruneAt = now;
     for (const [id, attempt] of this.attempts) {
       if (attempt.createdAt + ATTEMPT_TTL_MS <= now || attempt.step.expiresAt <= now) this.attempts.delete(id);
     }
     for (const [id, session] of this.sessions) {
       if (session.expiresAt !== null && session.expiresAt <= now) this.sessions.delete(id);
     }
-    for (const [id, bucket] of this.rates) {
-      if (now - bucket.touchedAt > 24 * 60 * 60_000) this.rates.delete(id);
+    this.pruneRates(now);
+  }
+
+  private prune(): void {
+    const now = Date.now();
+    this.pruneRates(now);
+    if (now - this.lastFullPruneAt >= PRUNE_INTERVAL_MS) {
+      this.pruneAll(now);
     }
   }
 }

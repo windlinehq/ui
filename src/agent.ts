@@ -72,31 +72,45 @@ export async function dispatch(
   switch (method) {
     case "workspace": {
       const { cursor } = z.strictObject({ cursor: id.optional() }).parse(body);
-      const [projects, models, page, configPlugins] = await Promise.all([
-        cursor ? undefined : call("listProjects", auth),
-        cursor ? undefined : call("listModels", { ...auth, checkAccess: true }).catch(() => {
-          warn(ctx, "Model listing failed. Loading workspace without models.");
-          return [];
-        }),
-        call("listSessions", { cursor, limit: 150, delegation }),
-        cursor ? undefined : ctx.config.list(token).catch((): string[] => []),
-      ]);
+      const configPluginsPromise = cursor
+        ? Promise.resolve(undefined)
+        : ctx.config.list(token).catch((): string[] => []);
+      const modelsPromise = cursor
+        ? Promise.resolve(undefined)
+        : call("listModels", { ...auth, checkAccess: true }).catch(() => {
+            warn(ctx, "Model listing failed. Loading workspace without models.");
+            return [];
+          });
       // The composer sends its visible selection explicitly, so resolve the same
       // fallback as Agent without turning it into an explicit project selection.
-      const workspaceProjects = projects && configPlugins?.includes(plugin)
-        ? await Promise.all(projects.map(async project => {
-            if (project.defaultModel) return project;
-            const layer = await call("getProjectConfig", project.id, plugin, auth).catch(() => undefined);
-            const fallback = model.safeParse(layer?.overrides.defaultModel);
-            return fallback.success ? { ...project, configDefaultModel: fallback.data } : project;
-          }))
-        : projects;
-      const sessions = await Promise.all(
-        page.sessions.map(async (s) => {
-          const state = await getState(s.id);
-          return { ...s, ...status(state) };
-        }),
-      );
+      const projectsPromise = cursor
+        ? Promise.resolve(undefined)
+        : Promise.all([call("listProjects", auth), configPluginsPromise]).then(async ([projects, configPlugins]) => {
+            if (!projects || !configPlugins?.includes(plugin)) return projects;
+            return Promise.all(
+              projects.map(async (project) => {
+                if (project.defaultModel) return project;
+                const layer = await call("getProjectConfig", project.id, plugin, auth).catch(() => undefined);
+                const fallback = model.safeParse(layer?.overrides.defaultModel);
+                return fallback.success ? { ...project, configDefaultModel: fallback.data } : project;
+              }),
+            );
+          });
+      const sessionsPromise = call("listSessions", { cursor, limit: 150, delegation }).then(async (page) => ({
+        page,
+        sessions: await Promise.all(
+          page.sessions.map(async (s) => {
+            const state = await getState(s.id);
+            return { ...s, ...status(state) };
+          }),
+        ),
+      }));
+      const [workspaceProjects, models, { page, sessions }, configPlugins] = await Promise.all([
+        projectsPromise,
+        modelsPromise,
+        sessionsPromise,
+        configPluginsPromise,
+      ]);
       const canBrowseProjects = !cursor && ["agent.projects.write", "ui.projects.browse"].every(
         permission => ctx.permissions.check({ permission, token }).allowed,
       );
@@ -123,32 +137,39 @@ export async function dispatch(
         .extend({ beforeSeq: z.number().int().positive().optional() })
         .parse(body);
       const limit = 50;
+      const usagePromise = call("getSessionUsage", sessionId, auth);
+      usagePromise.catch(() => {});
       const [state, messages] = await Promise.all([
         getState(sessionId),
         readHistory((id, opts) => call("getSessionMessages", id, opts), sessionId, delegation, beforeSeq, limit),
       ]);
-      const references = new Map(
-        (await call("getSessionUsage", sessionId, auth)).runs.map((r) => [r.runId, r.model]),
-      );
       const ids = new Set(messages.flatMap((m) => (m.runId ? [m.runId] : [])));
       if (state.activeRunId) ids.add(state.activeRunId);
       let failedLookups = 0;
-      const runs = await Promise.all(
-        [...ids].map(async (runId) => {
-          const run = await call("getRun", runId, auth).catch(() => {
-            failedLookups++;
-            return null;
-          });
-          if (!run || run.sessionId !== sessionId) return null;
-          const { toolResult, ...small } = run;
-          return { ...small, model: references.get(runId) };
-        }),
-      );
+      const [usage, rawRuns] = await Promise.all([
+        usagePromise,
+        Promise.all(
+          [...ids].map(async (runId) => {
+            const run = await call("getRun", runId, auth).catch(() => {
+              failedLookups++;
+              return null;
+            });
+            if (!run || run.sessionId !== sessionId) return null;
+            const { toolResult, ...small } = run;
+            return { runId, small };
+          }),
+        ),
+      ]);
+      const references = new Map(usage.runs.map((r) => [r.runId, r.model]));
+      const runs = [];
+      for (const entry of rawRuns) {
+        if (entry) runs.push({ ...entry.small, model: references.get(entry.runId) });
+      }
       if (failedLookups) warn(ctx, `History loaded with ${failedLookups} failed run lookups.`);
       return {
         state,
         messages,
-        runs: runs.filter(Boolean),
+        runs,
         more: messages.length === limit,
         live: events.snapshot(userId, state.activeRunId),
       };

@@ -10,10 +10,12 @@ export async function watchAssets(
   warn: (message: string) => void,
 ) {
   async function build() {
-    const installed = await library.refresh();
-    const source = existsSync(bundled)
-      ? await loadThemes(undefined, (message) => { throw new Error(message); })
-      : [];
+    const [installed, source] = await Promise.all([
+      library.refresh(),
+      existsSync(bundled)
+        ? loadThemes(undefined, (message) => { throw new Error(message); })
+        : Promise.resolve([]),
+    ]);
     const ids = new Set(source.map((theme) => theme.id));
     return assets([...source, ...installed.filter((theme) => !ids.has(theme.id))], true);
   }

@@ -7,6 +7,7 @@ import { inside } from "./files";
 
 const request = z.strictObject({ path: z.string().max(4_096).optional() });
 const MAX_DIRECTORIES = 500;
+const directoryCollator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 export class DirectoryError extends Error {}
 
 // Only the explicit folder-browsing grant enables the home-directory fallback.
@@ -23,7 +24,6 @@ export async function listProjectDirectories(input: unknown, allowed: readonly s
   if (!home) throw new DirectoryError("Choose a folder inside a configured project root.");
   let entries: import("node:fs").Dirent[];
   try {
-    if (await realpath(path) !== path) throw new Error();
     // On Linux read through the verified descriptor, even if an ancestor is renamed.
     if (process.platform === "linux") {
       const handle = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
@@ -35,13 +35,14 @@ export async function listProjectDirectories(input: unknown, allowed: readonly s
         await handle.close();
       }
     } else {
+      if (await realpath(path) !== path) throw new Error();
       entries = await readdir(path, { withFileTypes: true });
     }
   } catch {
     throw new DirectoryError("This folder is unavailable. Check its path and access permissions.");
   }
   const names = entries.filter(entry => entry.isDirectory() && !entry.name.startsWith(".")).map(entry => entry.name);
-  names.sort(new Intl.Collator(undefined, { sensitivity: "base", numeric: true }).compare);
+  names.sort(directoryCollator.compare);
   return {
     path,
     parent: path === home ? null : dirname(path),

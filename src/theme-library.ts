@@ -29,8 +29,27 @@ const FALLBACK_MONO: Theme = {
 };
 type Warn = (message: string, data?: Record<string, unknown>) => void;
 
+interface CachedTheme {
+  cssSig: string;
+  jsonSig: string;
+  baseRef: Theme;
+  theme: Theme;
+  order: number;
+}
+
 function hasCode(error: unknown, code: string): boolean {
   return (error as NodeJS.ErrnoException).code === code;
+}
+
+async function statSig(path: string): Promise<string | null> {
+  try {
+    const s = await lstat(path);
+    if (!s.isFile()) return null;
+    return `${s.mtimeMs}:${s.ctimeMs}:${s.size}:${s.ino}`;
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) return "missing";
+    return null;
+  }
 }
 
 async function seed(dir: string): Promise<void> {
@@ -65,14 +84,16 @@ async function readThemeFile(path: string): Promise<string> {
 
 async function readTheme(dir: string, id: string, base?: Theme) {
   const path = join(dir, id);
-  const css = await readThemeFile(join(path, "theme.css")).catch((error) => {
-    if (!hasCode(error, "ENOENT")) throw error;
-    return "";
-  });
-  const json = await readThemeFile(join(path, "theme.json")).catch((error) => {
-    if (!hasCode(error, "ENOENT")) throw error;
-    return "{}";
-  });
+  const [css, json] = await Promise.all([
+    readThemeFile(join(path, "theme.css")).catch((error) => {
+      if (!hasCode(error, "ENOENT")) throw error;
+      return "";
+    }),
+    readThemeFile(join(path, "theme.json")).catch((error) => {
+      if (!hasCode(error, "ENOENT")) throw error;
+      return "{}";
+    }),
+  ]);
   const raw: unknown = JSON.parse(json);
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid theme.json");
   const { name = id, scheme = base?.scheme, colors, modes, fonts, effect, order } = raw as Record<string, unknown>;
@@ -90,53 +111,173 @@ async function readTheme(dir: string, id: string, base?: Theme) {
   return { theme, order: typeof order === "number" && Number.isFinite(order) ? order : Infinity };
 }
 
+let bundledMonoCache: { cssSig: string; jsonSig: string; theme: Theme } | null = null;
+
+async function readBundledMono(): Promise<Theme> {
+  const monoDir = join(bundled, "mono");
+  const [cssSig, jsonSig] = await Promise.all([
+    statSig(join(monoDir, "theme.css")),
+    statSig(join(monoDir, "theme.json")),
+  ]);
+  if (
+    bundledMonoCache !== null &&
+    cssSig !== null &&
+    jsonSig !== null &&
+    bundledMonoCache.cssSig === cssSig &&
+    bundledMonoCache.jsonSig === jsonSig
+  ) {
+    return bundledMonoCache.theme;
+  }
+  try {
+    const { theme } = await readTheme(bundled, "mono");
+    bundledMonoCache = cssSig !== null && jsonSig !== null ? { cssSig, jsonSig, theme } : null;
+    return theme;
+  } catch {
+    bundledMonoCache = null;
+    return FALLBACK_MONO;
+  }
+}
+
 export async function loadThemes(dataDir?: string, warn: Warn = () => {}): Promise<Theme[]> {
   const dir = dataDir === undefined ? bundled : join(dataDir, "themes");
   if (dataDir !== undefined) await seed(dir);
-  return readLibrary(dir, warn);
+  const res = await readLibrary(dir, warn, new Map(), undefined);
+  return res.themes;
 }
 
-async function readLibrary(dir: string, warn: Warn): Promise<Theme[]> {
-  const base = await readTheme(bundled, "mono").then((r) => r.theme, () => FALLBACK_MONO);
-  const entries = await readdir(dir, { withFileTypes: true }).catch((error) => {
-    if (!hasCode(error, "ENOENT")) throw error;
-    return [];
-  });
-  const packs: Awaited<ReturnType<typeof readTheme>>[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-    try {
-      packs.push(await readTheme(dir, entry.name, base));
-    } catch (error) {
-      warn(`Could not load theme ${entry.name}: ${String(error)}`);
+async function readLibrary(
+  dir: string,
+  warn: Warn,
+  cache: Map<string, CachedTheme>,
+  prevBase: undefined,
+): Promise<{ changed: true; base: Theme; themes: Theme[] }>;
+async function readLibrary(
+  dir: string,
+  warn: Warn,
+  cache: Map<string, CachedTheme>,
+  prevBase: Theme,
+): Promise<{ changed: false; base: Theme } | { changed: true; base: Theme; themes: Theme[] }>;
+async function readLibrary(
+  dir: string,
+  warn: Warn,
+  cache: Map<string, CachedTheme>,
+  prevBase: Theme | undefined,
+): Promise<{ changed: false; base: Theme } | { changed: true; base: Theme; themes: Theme[] }> {
+  const [base, entries] = await Promise.all([
+    readBundledMono(),
+    readdir(dir, { withFileTypes: true }).catch((error) => {
+      if (!hasCode(error, "ENOENT")) throw error;
+      return [];
+    }),
+  ]);
+  const dirs = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith("."));
+  const results = await Promise.all(
+    dirs.map(async (entry) => {
+      const id = entry.name;
+      const themeDir = join(dir, id);
+      const [cssSig, jsonSig] = await Promise.all([
+        statSig(join(themeDir, "theme.css")),
+        statSig(join(themeDir, "theme.json")),
+      ]);
+      const cached = cache.get(id);
+      if (
+        cached !== undefined &&
+        cssSig !== null &&
+        jsonSig !== null &&
+        cached.cssSig === cssSig &&
+        cached.jsonSig === jsonSig &&
+        cached.baseRef === base
+      ) {
+        return { id, pack: { theme: cached.theme, order: cached.order }, hit: true as const, cachedEntry: cached };
+      }
+      try {
+        const pack = await readTheme(dir, id, base);
+        const cachedEntry: CachedTheme | null =
+          cssSig !== null && jsonSig !== null
+            ? { cssSig, jsonSig, baseRef: base, theme: pack.theme, order: pack.order }
+            : null;
+        return { id, pack, hit: false as const, cachedEntry };
+      } catch (error) {
+        return { id, error };
+      }
+    }),
+  );
+
+  const packs: Array<{ theme: Theme; order: number }> = [];
+  const seen = new Set<string>();
+  let allHits = prevBase !== undefined && base === prevBase;
+
+  for (const result of results) {
+    if ("error" in result) {
+      cache.delete(result.id);
+      allHits = false;
+      warn(`Could not load theme ${result.id}: ${String(result.error)}`);
+      continue;
+    }
+    seen.add(result.id);
+    packs.push(result.pack);
+    if (!result.hit) {
+      allHits = false;
+      if (result.cachedEntry !== null) cache.set(result.id, result.cachedEntry);
+      else cache.delete(result.id);
     }
   }
+
+  for (const id of cache.keys()) {
+    if (!seen.has(id)) {
+      cache.delete(id);
+      allHits = false;
+    }
+  }
+
+  if (allHits) return { changed: false, base };
+
   packs.sort((a, b) => a.order - b.order || a.theme.id.localeCompare(b.theme.id));
-  return packs.length === 0 ? [base] : packs.map(({ theme }) => theme);
+  const themes = packs.length === 0 ? [base] : packs.map(({ theme }) => theme);
+  return { changed: true, base, themes };
 }
 
 export class ThemeConflict extends Error {}
 
 export class ThemeLibrary {
   private pending: Promise<unknown> = Promise.resolve();
+  private readonly cache: Map<string, CachedTheme>;
+  private lastBase: Theme;
+  private serializedJson: string;
+  private serializedGzip: Uint8Array | null = null;
   themes: Theme[];
 
   private constructor(
     readonly dir: string,
     private warn: Warn,
     themes: Theme[],
+    cache: Map<string, CachedTheme>,
+    base: Theme,
   ) {
     this.themes = themes;
+    this.cache = cache;
+    this.lastBase = base;
+    this.serializedJson = JSON.stringify(themes);
   }
 
   static async open(dataDir?: string, warn: Warn = () => {}): Promise<ThemeLibrary> {
     const dir = dataDir === undefined ? bundled : join(dataDir, "themes");
-    return new ThemeLibrary(dir, warn, await loadThemes(dataDir, warn));
+    if (dataDir !== undefined) await seed(dir);
+    const cache = new Map<string, CachedTheme>();
+    const res = await readLibrary(dir, warn, cache, undefined);
+    return new ThemeLibrary(dir, warn, res.themes, cache, res.base);
   }
 
   private async reload(): Promise<Theme[]> {
-    const themes = await readLibrary(this.dir, this.warn);
-    if (JSON.stringify(themes) !== JSON.stringify(this.themes)) this.themes = themes;
+    const res = await readLibrary(this.dir, this.warn, this.cache, this.lastBase);
+    if (!res.changed) return this.themes;
+    this.lastBase = res.base;
+    const nextJson = JSON.stringify(res.themes);
+    if (nextJson !== this.serializedJson) {
+      this.themes = res.themes;
+      this.serializedJson = nextJson;
+      this.serializedGzip = null;
+    }
     return this.themes;
   }
 
@@ -149,6 +290,27 @@ export class ThemeLibrary {
     });
     this.pending = result.catch(() => {});
     return result;
+  }
+
+  response(req: Request): Response {
+    if (/\bgzip\b/.test(req.headers.get("accept-encoding") ?? "")) {
+      this.serializedGzip ??= Bun.gzipSync(Buffer.from(this.serializedJson), { level: 3 });
+      return new Response(this.serializedGzip as BodyInit, {
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Encoding": "gzip",
+          "Cache-Control": "no-store",
+          Vary: "Accept-Encoding",
+        },
+      });
+    }
+    return new Response(this.serializedJson, {
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+        Vary: "Accept-Encoding",
+      },
+    });
   }
 
   save(theme: Theme, previous?: string): Promise<Theme[]> {
@@ -165,7 +327,9 @@ export class ThemeLibrary {
       if (previous === undefined ? entry !== undefined : !current || exportTheme(current) !== previous)
         throw new ThemeConflict("This theme changed. Reopen Themes and try again.");
 
-      const order = entry ? (await readTheme(this.dir, theme.id, current)).order : Infinity;
+      const order = entry
+        ? (this.cache.get(theme.id)?.order ?? (await readTheme(this.dir, theme.id, current)).order)
+        : Infinity;
       const { css, id: _id, custom: _custom, ...meta } = theme;
       const staging = await mkdtemp(join(this.dir, ".edit-"));
       try {
