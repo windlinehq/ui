@@ -58,6 +58,14 @@
 .workspace-form select { display: block; width: 100%; margin-top: 6px; }
 .workspace-form [data-folder-root] { margin: 0 0 6px; }
 .first-project .btn { margin-top: 20px; }
+.first-project-slot {
+  width: min(100% - 32px, 380px); margin: 0 auto; overflow: clip; border-radius: var(--r-surface);
+  transition: background-color var(--dur-in), box-shadow var(--dur-in);
+}
+.first-project-slot:has(.project-editor) { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.first-project-slot .project-content { padding: 1px; }
+.first-project-slot .project-editor :focus-visible { outline-offset: -2px; }
+.first-project-slot .project-browser-list { max-height: min(50dvh, 360px); }
 
 /* The picker takes only the space its current page needs. Reserve the top
    and account bars, and let long results scroll inside the remaining space. */
@@ -95,7 +103,7 @@
 .project-head .mp-search { flex: 1; min-width: 0; height: 32px; gap: 8px; padding: 0 0 0 7px; border: 0; }
 .project-head .mp-search input { width: 100%; min-width: 0; font-weight: 400; }
 .project-menu .mi { min-height: 36px; font-weight: 500; min-width: 0; gap: 8px; }
-.project-menu :is(.project-option, .project-actions .mi, .project-browser-dir):hover { background: var(--hover); }
+:is(.project-menu, .first-project-slot) :is(.project-option, .project-actions .mi, .project-browser-dir):hover { background: var(--hover); }
 .project-results, .project-form, .project-browser-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .project-results { padding: 5px; }
 .project-results:not(:has(.project-option:not([hidden]))) { display: none; }
@@ -137,9 +145,9 @@
   border-radius: var(--r-control); background: var(--raised);
 }
 @media (max-width: 720px), (pointer: coarse) {
-  .project-menu :is(.project-browser-dir, .project-browse, .project-use-folder, .mi) { min-height: 44px; }
-  .project-menu .ibtn { width: 38px; height: 38px; }
-  .project-menu input { font-size: 16px; }
+  :is(.project-menu, .first-project-slot) :is(.project-browser-dir, .project-browse, .project-use-folder, .mi) { min-height: 44px; }
+  :is(.project-menu, .first-project-slot) .ibtn { width: 38px; height: 38px; }
+  :is(.project-menu, .first-project-slot) input { font-size: 16px; }
 }
 
 .peek[data-kind="image"] .peek-body,

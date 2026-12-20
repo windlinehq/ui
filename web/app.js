@@ -358,10 +358,34 @@ function windMark(active = false) {
   return `<span class="wind-mark${active ? " active" : ""}" aria-hidden="true"><i></i><i></i><i></i></span>`;
 }
 
+function firstProjectEmpty() {
+  return `<div class="empty first-project">${windMark()}<h2>Choose a workspace</h2><p class="sub">Start a chat in a folder on this server.</p><button data-act="add-project" class="btn solid">${icon("plus")}Add project</button></div>`;
+}
+
+// The landing's Add project opens the sidebar's editor in place, and Cancel or Escape puts the button back.
+function firstProjectEditor() {
+  const slot = $(".first-project-slot");
+  if (!slot) return projectMenu(true);
+  const content = $(".project-content", slot);
+  watchProjectHeight(slot);
+  const editor = document.createElement("section");
+  editor.className = "project-editor";
+  editor.setAttribute("aria-label", "Add project");
+  content.replaceChildren(editor);
+  projectForm(editor, null, () => {
+    content.innerHTML = firstProjectEmpty();
+    Motion.enter(content.firstElementChild, "back");
+    $("[data-act=add-project]", content).focus({ preventScroll: true });
+  });
+  Motion.enter(editor, "fwd");
+  $(matchMedia("(pointer: coarse)").matches ? ".project-head button" : "[data-browse-folder]", editor).focus({ preventScroll: true });
+}
+
 function mainChat(r) {
   const s = r.view === "session" ? session(r.id) : null;
   const p = project(state.project);
-  if (!p.id) return `${bar("<h1>Projects</h1>")}<div class="landing"><div class="empty first-project">${windMark()}<h2>Choose a workspace</h2><p class="sub">Start a chat in a folder on this server.</p><button data-act="add-project" class="btn solid">${icon("plus")}Add project</button></div></div>`;
+  // Script owns the frozen slot, so a background render keeps an open editor.
+  if (!p.id) return `${bar("<h1>Projects</h1>")}<div class="landing"><div class="first-project-slot is-frozen" data-k="first-project"><div class="project-content">${firstProjectEmpty()}</div></div></div>`;
   const files = s ? FILES[s.id] || [] : [];
   const right = s
     ? `${files.length ? `<button class="btn files-btn" data-act="files" aria-pressed="${state.viewer.open && !state.viewer.active}">${icon("files")}<span class="n" data-k="n:${files.length}" data-fx="pop">${files.length}</span><span class="lbl">${files.length === 1 ? "file" : "files"}</span></button>` : ""}
@@ -927,7 +951,7 @@ document.addEventListener("click", (e) => {
     case "collapse": setNav("rail"); break;
     case "expand": setNav("open"); break;
     case "palette": palette(t); break;
-    case "add-project": projectMenu(true); break;
+    case "add-project": firstProjectEditor(); break;
     case "more-sessions": {
       const old = (sidebarLimits.get(state.project) || 120);
       sidebarLimits.set(state.project,old+120);

@@ -959,6 +959,18 @@ try {
   assert.equal((await sessionCookie())?.httpOnly, true);
   assert.equal(await page.evaluate(() => document.cookie.includes("wl_session=")), false);
   await click("[data-act=add-project]");
+  // The landing's Add project opens the editor in place, without the sidebar drawer.
+  assert.ok(await page.locator(".main .first-project-slot .project-form").isVisible());
+  assert.equal(await page.locator(".project-menu").count(), 0);
+  assert.equal(await page.locator("#app").getAttribute("data-drawer"), "closed");
+  assert.ok(await page.locator(".main [data-browse-folder]").evaluate(el => el === document.activeElement));
+  await page.keyboard.press("Escape");
+  await page.locator(".main [data-act=add-project]").waitFor();
+  assert.ok(await page.locator("[data-act=add-project]").evaluate(el => el === document.activeElement));
+  await click("[data-act=add-project]");
+  await click(".main [data-cancel]");
+  assert.ok(await page.locator("[data-act=add-project]").evaluate(el => el === document.activeElement));
+  await click("[data-act=add-project]");
   assert.equal(await page.locator(".project-browser").isVisible(), false);
   await page.getByRole("button", { name: "Choose folder" }).click();
   assert.equal(await page.locator(".project-form").isVisible(), false);
