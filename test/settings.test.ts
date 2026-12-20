@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
-import type { PluginContext } from "@windline/sdk";
+import { configPermissions, type PluginContext } from "@windline/sdk";
 import { config } from "../src/config";
+import { setup } from "../src/setup";
 
 const pickerSource = readFileSync(new URL("../web/settings-picker.js", import.meta.url), "utf8");
 
@@ -134,6 +135,253 @@ describe("token-bound config route", () => {
     await expect(config(context, "user-token", { method: "action", plugin: "demo", revision: 1, id: "   " })).rejects.toThrow("action is required");
     expect(calls).toHaveLength(0);
   });
+});
+
+function projectConfigDescription(plugin = "windline-agent", contextual = true) {
+  return {
+    plugin,
+    title: "Agent settings",
+    revision: 7,
+    writable: false,
+    schema: {
+      type: "object",
+      properties: {
+        contextValue: {
+          type: "string", title: "Context value", default: "schema default",
+          "x-windline": { editable: true, live: true, contextual, group: "Project", options: "contextChoices" },
+        },
+        modelRef: {
+          type: "string", title: "Model", "x-windline": { editable: true, live: true, contextual, options: "models" },
+        },
+        restartValue: {
+          type: "string", "x-windline": { editable: true, live: false, contextual: true },
+        },
+        sharedValue: {
+          type: "string", "x-windline": { editable: true, live: true },
+        },
+        hiddenCredential: {
+          type: "string", writeOnly: true, "x-windline": { editable: true, live: true, contextual: true },
+        },
+      },
+    },
+    values: { contextValue: "installed value", modelRef: "installed model", sharedValue: "must not leak" },
+    options: {
+      models: [{ value: "fast", label: "Fast" }],
+      contextChoices: [{ value: "global", label: "Global option" }],
+      unrelated: [{ value: "private", label: "Private option" }],
+    },
+    actions: [{ id: "dangerous-action", title: "Dangerous" }],
+    displays: [{ title: "Private status", text: "Do not show" }],
+    restartPending: ["sharedValue"],
+  };
+}
+
+function projectContextFor(options: {
+  headings?: { plugin: string; title: string }[];
+  descriptions?: Record<string, ReturnType<typeof projectConfigDescription>>;
+  projectRevision?: number | null;
+  overrides?: Record<string, unknown>;
+} = {}) {
+  const calls: unknown[][] = [];
+  const headings = options.headings ?? [{ plugin: "windline-agent", title: "Agent settings" }];
+  const descriptions = options.descriptions ?? { "windline-agent": projectConfigDescription() };
+  let projectRevision = options.projectRevision === undefined ? 5 : options.projectRevision;
+  let overrides: Record<string, unknown> = options.overrides ?? { contextValue: "project value", modelRef: "project model", stale: "private" };
+  const configHandle = {
+    list: async (...args: unknown[]) => {
+      calls.push(["list", ...args]);
+      return args[1] ? headings : headings.map(({ plugin }) => plugin);
+    },
+    describe: async (...args: unknown[]) => {
+      calls.push(["describe", ...args]);
+      const base = descriptions[args[1] as string];
+      const draft = args[2] as Record<string, unknown> | undefined;
+      return { ...base, values: { ...base.values, ...(draft ?? {}) } };
+    },
+    patch: async (...args: unknown[]) => {
+      calls.push(["global-patch", ...args]);
+      return {};
+    },
+    action: async (...args: unknown[]) => {
+      calls.push(["action", ...args]);
+      return {};
+    },
+  };
+  const agent = {
+    async call(method: string, ...args: unknown[]) {
+      calls.push(["agent", method, ...args]);
+      if (method === "getProjectConfig") return { revision: projectRevision, overrides, writable: true };
+      if (method === "patchProjectConfig") {
+        const patch = args[3] as Record<string, unknown>;
+        overrides = { ...overrides };
+        for (const [key, value] of Object.entries(patch)) {
+          if (value === null) delete overrides[key];
+          else overrides[key] = value;
+        }
+        projectRevision = (projectRevision ?? 0) + 1;
+        return { revision: projectRevision, overrides, writable: true };
+      }
+      throw new Error("Unexpected Agent method.");
+    },
+  };
+  const context = {
+    config: configHandle,
+    scopes: { providers: (ref: string) => ref === "agent@1" ? ["windline-agent"] : [] },
+    tokens: {
+      signDelegation: (input: unknown) => {
+        calls.push(["signDelegation", input]);
+        return { delegation: "signed-proof" };
+      },
+    },
+    scope: (ref: string) => {
+      expect(ref).toBe("agent@1");
+      return agent;
+    },
+  } as unknown as PluginContext;
+  return { context, calls };
+}
+
+describe("project-scoped config route", () => {
+  test("returns only contextual live settings and uses installation values as inheritance", async () => {
+    const { context, calls } = projectContextFor();
+    const result = await config(context, "user-token", {
+      method: "describe", projectId: "project-1", plugin: "windline-agent",
+    }) as Record<string, unknown>;
+
+    expect(result).toMatchObject({
+      plugin: "windline-agent",
+      title: "Agent settings",
+      revision: 7,
+      projectRevision: 5,
+      projectId: "project-1",
+      values: { contextValue: "project value", modelRef: "project model" },
+      inherited: { contextValue: "installed value", modelRef: "installed model" },
+      writable: true,
+      actions: [],
+      displays: [],
+      restartPending: [],
+      options: { models: [{ value: "fast", label: "Fast" }] },
+    });
+    expect(JSON.stringify(result)).not.toContain("must not leak");
+    expect(JSON.stringify(result)).not.toContain("Private option");
+    expect(JSON.stringify(result)).not.toContain("Dangerous");
+    expect(JSON.stringify(result)).not.toContain("Do not show");
+    expect(JSON.stringify(result)).not.toContain("hiddenCredential");
+    expect(calls).toContainEqual(["signDelegation", { token: "user-token", plugin: "windline-agent" }]);
+    expect(calls).toContainEqual(["agent", "getProjectConfig", "project-1", "windline-agent", { delegation: "signed-proof" }]);
+  });
+
+  test("passes project drafts to dynamic descriptions and treats null as inherit", async () => {
+    const { context, calls } = projectContextFor();
+    const result = await config(context, "user-token", {
+      method: "describe",
+      projectId: "project-1",
+      plugin: "windline-agent",
+      draft: { contextValue: null, modelRef: "draft model" },
+    }) as Record<string, unknown>;
+    expect(result.values).toEqual({ contextValue: "project value", modelRef: "project model" });
+    expect(calls).toContainEqual(["describe", "user-token", "windline-agent", { modelRef: "draft model" }]);
+  });
+
+  test("checks both revisions and writes only through Agent project settings", async () => {
+    const staleGlobal = projectContextFor();
+    await expect(config(staleGlobal.context, "user-token", {
+      method: "patch", projectId: "project-1", plugin: "windline-agent",
+      revision: 6, projectRevision: 5, patch: { contextValue: "new" },
+    })).rejects.toThrow("revision is stale");
+    expect(staleGlobal.calls.some(call => call[0] === "agent" && call[1] === "patchProjectConfig")).toBe(false);
+
+    const staleProject = projectContextFor();
+    await expect(config(staleProject.context, "user-token", {
+      method: "patch", projectId: "project-1", plugin: "windline-agent",
+      revision: 7, projectRevision: 4, patch: { contextValue: "new" },
+    })).rejects.toThrow("revision is stale");
+    expect(staleProject.calls.some(call => call[0] === "agent" && call[1] === "patchProjectConfig")).toBe(false);
+
+    const current = projectContextFor();
+    const result = await config(current.context, "user-token", {
+      method: "patch", projectId: "project-1", plugin: "windline-agent",
+      revision: 7, projectRevision: 5, patch: { contextValue: null },
+    }) as Record<string, unknown>;
+    expect(result).toMatchObject({ revision: 7, projectRevision: 6, values: { modelRef: "project model" } });
+    expect(current.calls).toContainEqual([
+      "agent", "patchProjectConfig", "project-1", "windline-agent", 5,
+      { contextValue: null }, { delegation: "signed-proof" },
+    ]);
+    expect(current.calls.some(call => call[0] === "global-patch")).toBe(false);
+  });
+
+  test("filters scoped lists to plugins with contextual fields and project access", async () => {
+    const { context } = projectContextFor({
+      headings: [
+        { plugin: "windline-agent", title: "Agent settings" },
+        { plugin: "windline-shared", title: "Shared settings" },
+      ],
+      descriptions: {
+        "windline-agent": projectConfigDescription(),
+        "windline-shared": projectConfigDescription("windline-shared", false),
+      },
+    });
+    expect(await config(context, "user-token", { method: "list", projectId: "project-1", includeTitles: true }))
+      .toEqual([{ plugin: "windline-agent", title: "Agent settings" }]);
+    expect(await config(context, "user-token", { method: "list", projectId: "project-1" }))
+      .toEqual(["windline-agent"]);
+  });
+
+  test("rejects project actions and never treats malformed scope as a global request", async () => {
+    const { context, calls } = projectContextFor();
+    await expect(config(context, "user-token", {
+      method: "action", projectId: "project-1", plugin: "windline-agent", revision: 7, id: "dangerous-action",
+    })).rejects.toThrow("do not support config actions");
+    await expect(config(context, "user-token", { method: "describe", projectId: "", plugin: "windline-agent" }))
+      .rejects.toThrow("project ID is required");
+    expect(calls).toHaveLength(0);
+  });
+});
+
+test("--project-settings grants read and override only for installed project config targets", async () => {
+  const grants = new Map<string, Set<string>>();
+  const permissions = {
+    resolvePrincipal: (principal: string) => principal === "plugin:localauth" ? "localauth-issuer" : "windline-agent-service",
+    getUser: (id: string) => ({ id }),
+    listAuthAttachments: () => [],
+    getUserPermissions: () => ({ allow: [], deny: [] }),
+    getUserGroups: () => [],
+    getGroupPermissions: () => ({ allow: [], deny: [] }),
+    check: ({ userId, permission }: { userId: string; permission: string }) => ({
+      allowed: grants.get(userId)?.has(permission) ?? false,
+    }),
+    grantUserPermission: (userId: string, permission: string) => {
+      let current = grants.get(userId);
+      if (!current) grants.set(userId, current = new Set());
+      current.add(permission);
+    },
+  };
+  const context = {
+    permissions,
+    scopes: { providers: (ref: string) => ref === "auth@1" ? ["localauth"]
+      : ref === "agent@1" ? ["windline-agent"]
+        : ref === "inference@1" ? ["windline-test-inference"] : [] },
+    config: { list: async () => ["windline-agent", "windline-files", "windline-context"] },
+  } as unknown as PluginContext;
+
+  expect(await setup({
+    args: ["setup", "alice", "windline-test-inference", "--project-settings"],
+    context,
+    token: "operator-token",
+    userId: "root",
+  })).toBe(0);
+
+  const recipients = ["alice", "localauth-issuer", "windline-agent-service"];
+  for (const recipient of recipients) {
+    for (const plugin of ["windline-agent", "windline-files", "windline-context"]) {
+      expect(grants.get(recipient)?.has(configPermissions.read(plugin))).toBe(true);
+      expect(grants.get(recipient)?.has(configPermissions.override(plugin))).toBe(true);
+      expect(grants.get(recipient)?.has(configPermissions.write(plugin))).not.toBe(true);
+    }
+    expect(grants.get(recipient)?.has(configPermissions.read("windline-shell"))).not.toBe(true);
+    expect(grants.get(recipient)?.has(configPermissions.override("windline-shell"))).not.toBe(true);
+  }
 });
 
 function configDescription() {

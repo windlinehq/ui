@@ -1,11 +1,12 @@
 import { agentPermissions, configPermissions, inferencePermissions, type PluginRunInvocation } from "@windline/sdk";
 
-const usage = `windline plugin ui setup <user-id> <inference-provider> [--native-tools] [--settings] [--context-settings] [--browse] [--files]
+const usage = `windline plugin ui setup <user-id> <inference-provider> [--native-tools] [--settings] [--context-settings] [--project-settings] [--browse] [--files]
 
 Grant local project and chat access to an existing Core account.
 --native-tools  Allow the user and Agent to use native provider tools. Requires separate config opt-ins.
 --settings      Manage the shared Agent and selected provider configuration.
 --context-settings  Manage Windline Context instructions and budgets.
+--project-settings  Manage contextual project settings for installed Agent, Files, Shell and Context plugins.
 --browse        List folder names under project roots or the server home.
 --files         Preview supported files readable by the server account across the host.`;
 
@@ -17,7 +18,7 @@ export async function setup({ args, context, token }: PluginRunInvocation): Prom
   }
   const [command, user, provider, ...flags] = args;
   if (command !== "setup" || !user || !provider ||
-      flags.some((flag) => !["--native-tools", "--settings", "--context-settings", "--browse", "--files"].includes(flag))) {
+      flags.some((flag) => !["--native-tools", "--settings", "--context-settings", "--project-settings", "--browse", "--files"].includes(flag))) {
     console.error(usage);
     return 2;
   }
@@ -48,6 +49,14 @@ export async function setup({ args, context, token }: PluginRunInvocation): Prom
     ...(flags.includes("--browse") ? ["ui.projects.browse"] : []),
     ...(flags.includes("--files") ? ["ui.files.read"] : []),
   ];
+  if (flags.includes("--project-settings")) {
+    const installed = new Set(await context.config.list(token));
+    const projectSettings = ["windline-agent", "windline-files", "windline-shell", "windline-context"]
+      .filter(name => installed.has(name))
+      .flatMap(name => [configPermissions.read(name), configPermissions.override(name)]);
+    chat.push(...projectSettings);
+    account.push(...projectSettings);
+  }
   if (flags.includes("--settings")) {
     for (const name of ["windline-agent", provider])
       account.push(configPermissions.read(name), configPermissions.write(name));
