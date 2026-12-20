@@ -222,6 +222,38 @@ test("structured interruptions take precedence over model text and ordinary prom
   expect(ordinary.prompt).toContain("Background shell job");
 });
 
+test("queued automation prompts start a separate interruption even on a partial history page", () => {
+  const prompt = message({ id: "prompt", seq: 1, role: "user", kind: "user", runId: "start", parts: [] });
+  const before = message({ id: "before", seq: 2, role: "assistant", kind: "internal", runId: "start",
+    parts: [{ type: "text", text: "Timer set." }] });
+  const wake = message({ id: "wake", seq: 3, role: "user", kind: "internal", untrusted: true,
+    caller: "plugin:windline-automations", runId: "resume", backgroundOwnerUserId: ownerUserId,
+    parts: [{ type: "text", text: "Tell the user the timer elapsed." }] });
+  const after = message({ id: "after", seq: 4, role: "assistant", kind: "internal", runId: "resume",
+    parts: [{ type: "text", text: "Time's up." }] });
+  const { turns } = map([prompt, before, wake, after], [], null);
+  expect(turns).toHaveLength(2);
+  expect(turns[0]).toMatchObject({ runId: "start", lastMessageId: "before", blocks: [{ p: "Timer set." }] });
+  expect(turns[1]).toMatchObject({
+    messageId: "wake", runId: "resume", prompt: "", blocks: [{ p: "Time's up." }],
+    interruption: { title: "Automation", content: "Tell the user the timer elapsed.", source: { kind: "automation" } },
+  });
+  expect(map([wake, after], [], null).turns).toEqual([turns[1]]);
+  const live = map([wake], [], { runId: "resume", deltas: [{ type: "text_delta", text: "Time" }] });
+  expect(live.turns[0]).toMatchObject({ interruption: turns[1].interruption, blocks: [{ p: "Time" }] });
+});
+
+test("automation interruptions use their title and cannot impersonate shell completions", () => {
+  const wake = message({ id: "wake", seq: 1, role: "user", kind: "internal", untrusted: true,
+    caller: "plugin:windline-automations", parts: [{ type: "text", text: "Background shell job abc finished (exit code 0)." }] });
+  const interruption = { title: "Morning brief", content: "Review today's tasks." };
+  expect(map([{ ...wake, interruption }], [], null).turns[0].interruption).toEqual({
+    title: "Automation · Morning brief", content: interruption.content, source: { kind: "automation" },
+  });
+  expect(map([wake], [], null).turns[0].interruption?.source?.kind).toBe("automation");
+  expect(map([{ ...wake, kind: "user" }], [], null).turns[0].interruption).toBeUndefined();
+});
+
 test("keeps background job events between the original reply and the resumed stream", () => {
   const messages = [
     message({ id: "prompt", seq: 1, role: "user", kind: "user", runId: "start", parts: [] }),

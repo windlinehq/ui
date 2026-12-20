@@ -478,6 +478,52 @@ async function checkToolGroups() {
     await demo.close();
   }
 }
+async function checkAutomationInterrupt() {
+  const demo = await browser.newPage({
+    storageState: await page.context().storageState(), colorScheme: "dark", viewport: { width: 390, height: 844 },
+  });
+  demo.setDefaultTimeout(5500);
+  demo.on("pageerror", error => errors.push(error.message));
+  const instruction = "Wake up and let the user know the 20-second timer has elapsed.";
+  const answer = "The 20-second timer has elapsed.";
+  try {
+    await demo.route("**/api/history", async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const prompt = data.messages.find(m => m.kind === "user");
+      const run = data.runs.find(r => r.runId === prompt.runId);
+      const part = text => [{ type: "text", text }];
+      const at = seconds => new Date(Date.parse(prompt.createdAt) + seconds * 1000).toISOString();
+      const internal = { ...prompt, kind: "internal", role: "assistant" };
+      data.runs = [
+        { ...run, startedAt: at(0), endedAt: at(5) },
+        { ...run, runId: "timer", messageId: "wake", createdAt: at(25), startedAt: at(25), endedAt: at(26) },
+      ];
+      data.messages = [
+        { ...prompt, parts: part("Set a timer for 20 seconds.") },
+        { ...internal, id: "before", seq: prompt.seq + 1, createdAt: at(5), parts: part("Timer set.") },
+        { ...internal, id: "wake", seq: prompt.seq + 2, createdAt: at(25), role: "user", untrusted: true,
+          caller: "plugin:windline-automations", runId: "timer", parts: part(instruction) },
+        { ...internal, id: "after", seq: prompt.seq + 3, createdAt: at(26), runId: "timer", parts: part(answer) },
+      ];
+      await route.fulfill({ response, json: data });
+    });
+    await demo.goto(page.url());
+    const row = demo.locator(".job-event");
+    await row.getByText("Automation", { exact: true }).waitFor();
+    assert.equal(await demo.locator(".turn").count(), 2);
+    assert.deepEqual(await demo.locator(".reply .prose").allTextContents(), ["Timer set.", answer]);
+    assert.ok(await row.locator(".job-output").isHidden());
+    assert.ok(await row.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await demo.waitForTimeout(400);
+    await demo.screenshot({ path: join(output, "automation-interrupt-mobile.png") });
+    await row.locator("summary").click();
+    await row.getByText(instruction).waitFor();
+    assert.ok(await row.evaluate(el => el.scrollWidth <= el.clientWidth));
+  } finally {
+    await demo.close();
+  }
+}
 async function checkJobInterrupt() {
   const demo = await browser.newPage({ storageState: await page.context().storageState(), colorScheme: "dark" });
   demo.setDefaultTimeout(5500);
@@ -1317,6 +1363,7 @@ try {
   await checkApprovalRequest();
   await checkToolGroups();
   await checkJobInterrupt();
+  await checkAutomationInterrupt();
   await checkPrompt();
   await click('[data-open-file="src/index.ts"]');
   await page.locator(".v-body").getByText("formatGreeting", { exact: false }).first().waitFor();

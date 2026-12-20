@@ -1,5 +1,6 @@
 // Lucide icons (ISC license, see assets/lucide-LICENSE.txt)
 const ICONS = {
+ "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
  "globe": '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><ellipse cx="12" cy="12" rx="4" ry="9"/>',
  "star": '<path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.9-6.2-3.3-6.2 3.3L7 14.2 2 9.3l6.9-1Z"/>',
  "history": "<path d=\"M3 4v6h6M3.3 10a9 9 0 1 1 1.2 7M12 7v5l3 2\"/>",

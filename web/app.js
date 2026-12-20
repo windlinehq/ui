@@ -551,7 +551,8 @@ function replyText(t) { return t.blocks.map(b=>b.p).filter(Boolean).join("\n\n")
 function interruptionRow({ interruption, messageId, at }) {
   const { title, content, level, source } = interruption;
   const tone = level === "success" || level === "error" ? level : "neutral";
-  const glyph = tone === "success" ? "circle-check" : tone === "neutral" ? "terminal" : "circle-alert";
+  const glyph = source?.kind === "automation" ? "clock"
+    : tone === "success" ? "circle-check" : tone === "neutral" ? "terminal" : "circle-alert";
   const idRow = (name, id) => `<div class="job-info">${name} ID <code>${esc(id)}</code>
     <button class="ibtn sm" data-act="copy" data-text="${esc(id)}" aria-label="Copy ${name.toLowerCase()} ID" title="Copy ${name.toLowerCase()} ID">${icon("copy")}</button>
   </div>`;

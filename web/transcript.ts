@@ -4,6 +4,10 @@ import type { AgentInterruption, Message, MessagePart, ModelRef, RunRecord, Tool
 
 export type TranscriptBlock = { p: string };
 
+type TranscriptInterruption = Omit<AgentInterruption, "source"> & {
+  source?: AgentInterruption["source"] | { kind: "automation" };
+};
+
 export interface TranscriptStep {
   kind: string;
   label: string;
@@ -27,7 +31,7 @@ export interface TranscriptTurn {
   at: number;
   endAt?: number;
   prompt: string;
-  interruption?: AgentInterruption;
+  interruption?: TranscriptInterruption;
   blocks: TranscriptBlock[];
   steps: TranscriptStep[];
   files?: TranscriptAttachment[];
@@ -210,8 +214,7 @@ export function map(
   };
 
   for (const message of orderedMessages) {
-    const interruption = message.role === "user" && message.kind === "internal" && message.untrusted
-      ? message.interruption ?? legacyInterruption(message) : undefined;
+    const interruption = interruptionFor(message);
     if (interruption) {
       current = ensureTurn(message);
       current.interruption = interruption;
@@ -469,6 +472,23 @@ function applyLiveDeltas(
       turn.queued = false;
     }
   }
+}
+
+function interruptionFor(message: Message): TranscriptInterruption | undefined {
+  if (message.role !== "user" || message.kind !== "internal" || !message.untrusted) return;
+  const event = message.interruption;
+  if (event?.source) return event;
+  // Queued automations have no interruption metadata. Identify the sender
+  // before interpreting any prompt text as a legacy job notification.
+  if (message.caller === "plugin:windline-automations") {
+    return {
+      ...event,
+      source: { kind: "automation" },
+      title: event?.title ? `Automation · ${event.title}` : "Automation",
+      content: event?.content ?? message.parts.filter(p => p.type === "text").map(p => p.text).join("\n\n"),
+    };
+  }
+  return event ?? legacyInterruption(message);
 }
 
 // Agent uses UUIDs for both the child session and its run.
