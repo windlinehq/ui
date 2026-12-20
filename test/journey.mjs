@@ -1091,7 +1091,8 @@ try {
   await page.keyboard.press("Escape");
   await click("[data-act=approval]");
   const approvalMenu = page.getByRole("menu", { name: "Approval behavior" });
-  assert.equal(await approvalMenu.innerText(), "Manual\nAuto\nBypass\nRestricted");
+  assert.deepEqual(await approvalMenu.locator(".approval-name").allInnerTexts(), ["Manual", "Auto", "Bypass", "Restricted"]);
+  assert.equal(await approvalMenu.locator('[data-mode="bypass"] .approval-hint').innerText(), "Approve every permitted tool without asking");
   assert.equal(await page.locator(".approval-option").count(), 4);
   await page.locator('.approval-option[data-mode="bypass"]').click();
   assert.equal(await page.getByRole("dialog", { name: "Confirm Bypass mode" }).count(), 0);

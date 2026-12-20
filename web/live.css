@@ -367,3 +367,11 @@
   outline: 2px solid var(--text); outline-offset: -2px;
   color: var(--text); background: var(--selected);
 }
+.approval-menu { min-width: 272px; }
+.approval-menu .approval-option { align-items: flex-start; min-height: 0; padding: 7px 10px; }
+.approval-menu .approval-option > .icon { margin-top: 1px; }
+.approval-menu .approval-option > .ck { margin-top: 1px; }
+.approval-menu .approval-text { display: grid; gap: 1px; white-space: normal; }
+.approval-menu .approval-name { line-height: 18px; }
+.approval-menu .approval-hint { color: var(--faint); font-size: 12px; font-weight: 400; line-height: 16px; }
+.approval-menu .approval-option[data-mode="bypass"] > .icon:first-child { color: var(--danger); }
