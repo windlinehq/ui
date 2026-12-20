@@ -200,6 +200,7 @@ export default {
     manifest.hooks.map((name) => [name, { end: (end: EventEnd) => ui?.events.hook(end) }]),
   ),
   async init(ctx) {
+    if (ctx.cliInvocation) return;
     ui = await start(ctx);
   },
   async unload() {
