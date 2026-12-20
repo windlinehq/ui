@@ -199,7 +199,7 @@ function render(opts = {}) {
   const chatSwap = prev && moved && !fromSignin && prev.view !== "settings" && r.view !== "settings" && (prev.view === "new") !== (r.view === "new");
   const compFrom = chatSwap && comp ? comp.getBoundingClientRect() : null;
   const sc = $("#scroll");
-  state.atBottom = sc ? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 48 : true;
+  state.atBottom = sc ? sc._atBottom ?? sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 48 : true;
   const viewerOpen = state.viewer.open && r.view === "session";
   const viewerFiles = viewerOpen ? FILES[r.id] || [] : [];
   const viewerSig = viewerOpen ? WindlineViewer.signature(viewerFiles, state.viewer) : "closed";
@@ -842,14 +842,17 @@ function afterRender(r) {
     if (fresh) {
       scroll._wired = true;
       scroll.addEventListener("scroll", () => {
-        scroll._atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 48;
+        trackPin(scroll);
         scheduleJumpState(scroll);
       }, { passive: true });
     }
     if (r.view === "session") {
       // A new session view opens at the latest turn; after that, new content keeps you at the bottom only if you were there.
       if (fresh) scroll.scrollTop = histories.get(r.id)?.scrollTop ?? scroll.scrollHeight;
-      else if (state.toBottom) scroll.scrollTo({ top: scroll.scrollHeight, behavior: reduced() ? "auto" : "smooth" });
+      else if (state.toBottom) {
+        scroll._atBottom = true;
+        scroll.scrollTo({ top: scroll.scrollHeight, behavior: reduced() ? "auto" : "smooth" });
+      }
       else if (state.settings.autoScroll && state.atBottom && !state.keepScroll) scroll.scrollTop = scroll.scrollHeight;
     }
     if (r.view === "session") revealResult();
@@ -902,12 +905,21 @@ function afterRender(r) {
   if (state.restoreFocus) { const el = $(state.restoreFocus); if (el) el.focus(); state.restoreFocus = null; }
 }
 
+// Following the latest turn ends only when you scroll up yourself. Growing content and smooth
+// programmatic scrolls never unpin, so a reply that streams in during the send animation stays in view.
+function trackPin(scroll) {
+  const top = scroll.scrollTop;
+  if (scroll.scrollHeight - top - scroll.clientHeight <= 48) scroll._atBottom = true;
+  else if (top < (scroll._lastTop ?? top) - 1) scroll._atBottom = false;
+  scroll._lastTop = top;
+}
+
 // "Jump to latest" shows once you've scrolled well away from the newest turn (rAF-coalesced on scroll).
 function jumpState(scroll) {
   const btn = $(".jump");
   if (!btn) return;
   const remaining = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
-  scroll._atBottom = remaining <= 48;
+  if (remaining <= 48) scroll._atBottom = true;
   const shown = remaining > Math.max(200, scroll.clientHeight * 0.35);
   if (btn._shown !== shown) {
     btn._shown = shown;
@@ -1062,7 +1074,13 @@ document.addEventListener("click", (e) => {
       else navigator.clipboard.writeText(value).then(()=>copied(t),()=>toast("Couldn’t copy text"));
       break;
     }
-    case "jump": $("#scroll")?.scrollTo({ top: $("#scroll").scrollHeight, behavior: reduced() ? "auto" : "smooth" }); break;
+    case "jump": {
+      const sc = $("#scroll");
+      if (!sc) break;
+      sc._atBottom = true;
+      sc.scrollTo({ top: sc.scrollHeight, behavior: reduced() ? "auto" : "smooth" });
+      break;
+    }
     case "edit-prompt": editTurn(sid,+t.dataset.turn).catch(report); break;
     case "fork": fork(t.dataset.id, +t.dataset.turn); break;
     case "stop": stop(sid,t); break;
