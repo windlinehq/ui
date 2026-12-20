@@ -108,7 +108,7 @@ test("Core, localauth, UI and Agent exchange delegated messages, files and confi
       expect(await result.json()).toEqual({ error: "File not found. Check the path in the link." });
     }
     expect(
-      (await post("sendMessage", { sessionId, triggerContext: {}, parts: [{ type: "text", text: "bypass" }] }))
+      (await post("sendMessage", { sessionId, backgroundContext: {}, parts: [{ type: "text", text: "bypass" }] }))
         .status,
     ).toBe(400);
     const data = Buffer.from("Review this").toString("base64");
