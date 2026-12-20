@@ -47,10 +47,10 @@ const state = {
 const FALLBACK_PROJECT = { id: "", name: "Add project", path: "" };
 const approvalChanges = new Set();
 const APPROVAL_MODES = [
-  { id: "manual", name: "Manual" },
-  { id: "auto", name: "Auto" },
-  { id: "bypass", name: "Bypass" },
-  { id: "restricted", name: "Restricted" },
+  { id: "manual", name: "Manual", icon: "hand", hint: "Ask before each tool request" },
+  { id: "auto", name: "Auto", icon: "shield-check", hint: "Approve allowlisted tools, ask about the rest" },
+  { id: "bypass", name: "Bypass", icon: "shield-off", hint: "Approve every permitted tool without asking" },
+  { id: "restricted", name: "Restricted", icon: "lock", hint: "Decline every tool request" },
 ];
 const approvalMode = (id) => APPROVAL_MODES.find((item) => item.id === id) || APPROVAL_MODES[0];
 const newApprovalMode = () => state.approvalOverride?.mode ?? state.defaultApprovalMode;
@@ -788,7 +788,7 @@ function approvalControl(s, dkey, busy) {
   const title = !owner ? `Shared session runs use ${choice.name} approvals` : busy || s?.interactions?.length ? "Approval mode can change when the session is idle" : "Approval behavior";
   return `<button type="button" class="pick approval-pick" data-act="approval" data-approval="${choice.id}" ${blocked ? "disabled" : ""}
     aria-haspopup="menu" aria-expanded="false" aria-label="Approval behavior: ${esc(choice.name)}" title="${esc(title)}">
-    ${icon("shield-check")}<span class="approval-label">${esc(choice.name)}</span>${icon("chevron-down", "chev")}
+    ${icon(choice.icon)}<span class="approval-label">${esc(choice.name)}</span>${icon("chevron-down", "chev")}
   </button>`;
 }
 
@@ -820,7 +820,7 @@ function approvalPicker(t) {
   if (s && !owner) return;
   const current = s?.approvalMode || newApprovalMode();
   const rows = APPROVAL_MODES.map((item) => `<button class="mi approval-option" role="menuitemradio" aria-checked="${item.id === current}" data-mode="${item.id}">
-    <span class="grow">${esc(item.name)}</span>${icon("check", "ck")}
+    ${icon(item.icon)}<span class="grow approval-text"><span class="approval-name">${esc(item.name)}</span><span class="approval-hint">${esc(item.hint)}</span></span>${icon("check", "ck")}
   </button>`).join("");
   openMenu(t, rows, { cls: "choice-menu approval-menu", label: "Approval behavior", above: true });
   onMenu((item, event) => {
