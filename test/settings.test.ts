@@ -210,6 +210,7 @@ function projectContextFor(options: {
   const agent = {
     async call(method: string, ...args: unknown[]) {
       calls.push(["agent", method, ...args]);
+      if (method === "getProject") return { id: args[0] };
       if (method === "getProjectConfig") return { revision: projectRevision, overrides, writable: true };
       if (method === "patchProjectConfig") {
         const patch = args[3] as Record<string, unknown>;
@@ -311,21 +312,15 @@ describe("project-scoped config route", () => {
     expect(current.calls.some(call => call[0] === "global-patch")).toBe(false);
   });
 
-  test("filters scoped lists to plugins with contextual fields and project access", async () => {
-    const { context } = projectContextFor({
-      headings: [
-        { plugin: "windline-agent", title: "Agent settings" },
-        { plugin: "windline-shared", title: "Shared settings" },
-      ],
-      descriptions: {
-        "windline-agent": projectConfigDescription(),
-        "windline-shared": projectConfigDescription("windline-shared", false),
-      },
-    });
+  test("checks project access and requests contextual headings without running descriptions", async () => {
+    const { context, calls } = projectContextFor();
     expect(await config(context, "user-token", { method: "list", projectId: "project-1", includeTitles: true }))
       .toEqual([{ plugin: "windline-agent", title: "Agent settings" }]);
     expect(await config(context, "user-token", { method: "list", projectId: "project-1" }))
       .toEqual(["windline-agent"]);
+    expect(calls).toContainEqual(["agent", "getProject", "project-1", { delegation: "signed-proof" }]);
+    expect(calls).toContainEqual(["list", "user-token", { includeTitles: true, contextualOnly: true }]);
+    expect(calls.some(call => call[0] === "describe")).toBeFalse();
   });
 
   test("rejects project actions and never treats malformed scope as a global request", async () => {
@@ -333,6 +328,9 @@ describe("project-scoped config route", () => {
     await expect(config(context, "user-token", {
       method: "action", projectId: "project-1", plugin: "windline-agent", revision: 7, id: "dangerous-action",
     })).rejects.toThrow("do not support config actions");
+    await expect(config(context, "user-token", {
+      method: "patch", projectRevision: null, plugin: "windline-agent", revision: 7, patch: {},
+    })).rejects.toThrow("project ID is required");
     await expect(config(context, "user-token", { method: "describe", projectId: "", plugin: "windline-agent" }))
       .rejects.toThrow("project ID is required");
     expect(calls).toHaveLength(0);
