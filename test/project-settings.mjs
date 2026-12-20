@@ -16,12 +16,15 @@ const scope = page.locator("[data-settings-scope]");
 const effort = page.locator('[data-setting-id="defaultModel"]').getByLabel("Effort");
 const toggle = page.locator('[data-settings-input="utilityModelEnabled"]');
 const saveBar = page.locator(".settings-save-bar");
+// The hash changes before the new scope renders, and the previous scope's page already has a
+// defaultModel field, so wait for the settings page keyed to the selected scope instead.
 async function selectScope(id) {
   await scope.click();
   await page.getByRole("menuitemradio").and(page.locator(`[data-scope-id="${id}"]`)).click();
   await page.waitForFunction(id => new URLSearchParams(location.hash.split("?")[1]).get("project") === (id || null), id);
-  await page.waitForSelector('[data-setting-id="defaultModel"]');
+  await page.locator(`#scroll[data-k^="scroll:settings:${id}:"] [data-setting-id="defaultModel"]`).waitFor();
 }
+const unsaved = () => saveBar.locator(".settings-save-status").innerText();
 async function save() {
   const request = page.waitForRequest(req => req.url().endsWith("/api/config") && req.postDataJSON().method === "patch");
   await saveBar.getByRole("button", { name: "Save changes" }).click();
@@ -56,8 +59,22 @@ try {
   await page.getByRole("listbox", { name: "Effort" }).getByRole("option", { name: "High", exact: true }).click();
   await saveBar.waitFor();
   await selectScope(second.id);
+  assert.equal(await scope.innerText(), "Research");
   assert.equal(JSON.parse(await effort.inputValue()), "medium");
   assert.ok(await saveBar.isHidden());
+  // Each project keeps its own draft while the other scope is open.
+  await effort.click();
+  await page.getByRole("listbox", { name: "Effort" }).getByRole("option", { name: "Low", exact: true }).click();
+  assert.equal(await unsaved(), "1 unsaved change");
+  await selectScope(first.id);
+  assert.equal(await scope.innerText(), "Windline");
+  assert.equal(JSON.parse(await effort.inputValue()), "high");
+  assert.equal(await unsaved(), "1 unsaved change");
+  await selectScope(second.id);
+  assert.equal(JSON.parse(await effort.inputValue()), "low");
+  await page.locator('[data-settings-reset="defaultModel"]').click();
+  assert.equal(JSON.parse(await effort.inputValue()), "medium");
+  await saveBar.waitFor({ state: "hidden" });
   await selectScope(first.id);
   assert.equal(JSON.parse(await effort.inputValue()), "high");
   const request = await save();
