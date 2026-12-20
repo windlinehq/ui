@@ -211,7 +211,12 @@ async function enrollLocalUser(home: string, userId: string, username: string, p
  * Creates an isolated local install with the real sibling plugins and test-only
  * inference. The home and credentials live until close() removes the fixture.
  */
-export async function installation(network: TestListener = {}, codex?: CodexFixture, withContext = false): Promise<Installation> {
+export async function installation(
+  network: TestListener = {},
+  codex?: CodexFixture,
+  withContext = false,
+  projectSettings = false,
+): Promise<Installation> {
   const home = await mkdtemp(join(tmpdir(), "windline-ui-installation-"));
   let activeCore: Core | undefined;
   try {
@@ -247,6 +252,7 @@ export async function installation(network: TestListener = {}, codex?: CodexFixt
     await activeCore.runPlugin("localauth", ["setup"]);
     const args = ["setup", userId, provider, "--files", "--browse"];
     if (!codex || codex.native) args.push("--settings");
+    if (projectSettings) args.push("--project-settings");
     if (codex?.native) args.push("--native-tools");
     assert.equal(await activeCore.runPlugin("windline-ui", args), 0);
 

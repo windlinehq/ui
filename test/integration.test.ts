@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { agentPermissions, configPermissions } from "@windline/sdk";
 import type {
   PluginContext,
   Project,
@@ -12,7 +13,7 @@ import type {
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { link, writeFile } from "node:fs/promises";
-import { inferenceModel } from "./inference";
+import { inferenceModel, inferenceProvider } from "./inference";
 import { installation } from "./installation";
 
 test("Core, localauth, UI and Agent exchange delegated messages, files and config", async () => {
@@ -259,6 +260,190 @@ test("Core, localauth, UI and Agent exchange delegated messages, files and confi
     await site.close();
   }
 }, 40000);
+
+test("project settings HTTP API scopes contextual Agent config", async () => {
+  const site = await installation({}, undefined, false, true);
+  const url = new URL(site.url).origin;
+  const cookies = new Map<string, string>();
+  async function post(method: string, body: unknown = {}, origin = url) {
+    const response = await fetch(url + "/api/" + method, {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: {
+        "Content-Type": "application/json",
+        Origin: origin,
+        Cookie: [...cookies.values()].join("; "),
+        "X-Windline-User": encodeURIComponent(site.userId),
+      },
+    });
+    for (const value of response.headers.getSetCookie()) {
+      cookies.set(value.split("=")[0], value.split(";")[0]);
+      expect(value).toContain("HttpOnly");
+    }
+    return response;
+  }
+  async function call<T>(method: string, body?: unknown): Promise<T> {
+    const response = await post(method, body);
+    const raw = await response.text();
+    if (!response.ok) throw new Error(method + " failed (" + response.status + "): " + raw);
+    expect(raw).not.toContain("wld1.");
+    expect(raw).not.toContain("wlt_");
+    expect(raw).not.toContain("challengeId");
+    return JSON.parse(raw);
+  }
+  async function login() {
+    const step = await call<{ attemptId: string }>("auth/begin", { provider: "localauth" });
+    const result = await call<{ userId: string }>("auth/complete", {
+      attemptId: step.attemptId,
+      payload: { username: site.username, password: site.password },
+    });
+    expect(result.userId).toBe(site.userId);
+  }
+
+  type ProjectConfigDescription = {
+    plugin: string;
+    title: string;
+    revision: number;
+    projectRevision: number | null;
+    projectId?: string;
+    schema: { properties?: Record<string, unknown> };
+    values: Record<string, unknown>;
+    inherited?: Record<string, unknown>;
+    writable: boolean;
+    options?: Record<string, { value: unknown; provider?: string; label: string }[]>;
+  };
+
+  try {
+    await login();
+    const service = site.core.permissions.resolvePrincipal("plugin:windline-agent");
+    expect(service).toBeTruthy();
+    const principals = [site.userId, "localauth-issuer", service!];
+    const requiredPermissions = [
+      agentPermissions.projectsRead,
+      agentPermissions.projectsWrite,
+      configPermissions.read("windline-agent"),
+      configPermissions.override("windline-agent"),
+    ];
+    const missingPermissions = principals.flatMap((userId) =>
+      requiredPermissions
+        .filter((permission) => !site.core.permissions.check({ userId, permission }).allowed)
+        .map((permission) => `${userId}: ${permission}`),
+    );
+    expect(missingPermissions).toEqual([]);
+
+    const workspaceDir = join(site.home, "workspace");
+    const projectA = await call<Project>("createProject", { name: "Project A", workspaceDir });
+    const projectB = await call<Project>("createProject", { name: "Project B", workspaceDir });
+    const plugin = "windline-agent";
+
+    const globalBefore = await call<ProjectConfigDescription>("config", { method: "describe", plugin });
+    const global = await call<ProjectConfigDescription>("config", {
+      method: "patch",
+      plugin,
+      revision: globalBefore.revision,
+      patch: { utilityModelEnabled: true },
+    });
+    expect(global.values.utilityModelEnabled).toBeTrue();
+
+    const titles = await call<{ plugin: string; title: string }[]>("config", {
+      method: "list",
+      includeTitles: true,
+      projectId: projectA.id,
+    });
+    expect(titles.some((item) => item.plugin === plugin)).toBeTrue();
+
+    const initial = await call<ProjectConfigDescription>("config", {
+      method: "describe",
+      plugin,
+      projectId: projectA.id,
+    });
+    expect(initial).toMatchObject({
+      plugin,
+      projectId: projectA.id,
+      revision: global.revision,
+      projectRevision: null,
+      values: {},
+      writable: true,
+    });
+    expect(initial.inherited?.utilityModelEnabled).toBeTrue();
+    expect(initial.inherited?.defaultModel).toEqual(global.values.defaultModel);
+    const properties = Object.keys(initial.schema.properties ?? {}).sort();
+    expect(properties).toEqual([
+      "compactionThreshold",
+      "defaultModel",
+      "summarizerModel",
+      "utilityModel",
+      "utilityModelEnabled",
+    ]);
+    expect(Object.keys(initial.options ?? {}).sort()).toEqual(["modelRefs"]);
+    expect(initial.options?.modelRefs).toContainEqual(
+      expect.objectContaining({ provider: inferenceProvider, value: `${inferenceProvider}/${inferenceModel}` }),
+    );
+
+    const changed = await call<ProjectConfigDescription>("config", {
+      method: "patch",
+      plugin,
+      projectId: projectA.id,
+      revision: initial.revision,
+      projectRevision: initial.projectRevision,
+      patch: { utilityModelEnabled: false },
+    });
+    expect(changed.projectRevision).toBeNumber();
+    expect(changed.values).toEqual({ utilityModelEnabled: false });
+    expect(changed.inherited?.utilityModelEnabled).toBeTrue();
+
+    const stale = await post("config", {
+      method: "patch",
+      plugin,
+      projectId: projectA.id,
+      revision: initial.revision,
+      projectRevision: initial.projectRevision,
+      patch: { utilityModelEnabled: true },
+    });
+    expect(stale.status).toBe(409);
+
+    const restricted = await post("config", {
+      method: "patch",
+      plugin,
+      projectId: projectA.id,
+      revision: changed.revision,
+      projectRevision: changed.projectRevision,
+      patch: { modelCatalog: {} },
+    });
+    expect(restricted.status).toBe(400);
+    const unchangedProject = await call<ProjectConfigDescription>("config", {
+      method: "describe",
+      plugin,
+      projectId: projectA.id,
+    });
+    expect(unchangedProject.values).toEqual({ utilityModelEnabled: false });
+
+    const otherProject = await call<ProjectConfigDescription>("config", {
+      method: "describe",
+      plugin,
+      projectId: projectB.id,
+    });
+    expect(otherProject).toMatchObject({ projectId: projectB.id, projectRevision: null, values: {} });
+    expect(otherProject.inherited?.utilityModelEnabled).toBeTrue();
+
+    const reset = await call<ProjectConfigDescription>("config", {
+      method: "patch",
+      plugin,
+      projectId: projectA.id,
+      revision: unchangedProject.revision,
+      projectRevision: unchangedProject.projectRevision,
+      patch: { utilityModelEnabled: null },
+    });
+    expect(reset.values).toEqual({});
+    expect(reset.inherited?.utilityModelEnabled).toBeTrue();
+
+    const globalAfter = await call<ProjectConfigDescription>("config", { method: "describe", plugin });
+    expect(globalAfter.revision).toBe(global.revision);
+    expect(globalAfter.values).toEqual(global.values);
+  } finally {
+    await site.close();
+  }
+}, 30000);
 
 test("setup respects explicit group denials without leaving partial grants", async () => {
   const site = await installation();
