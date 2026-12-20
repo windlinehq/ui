@@ -64,11 +64,20 @@ const settingsLocalPages = {
   },
 };
 
-const settingsRecords = new Map();
+// Each editor and its in-flight requests stay bound to the scope that opened it.
+const settingsScopes = new Map();
+function settingsScope(projectId = "") {
+  if (!settingsScopes.has(projectId)) settingsScopes.set(projectId, {
+    projectId, records: new Map(), sequence: 0, loading: false, error: "",
+  });
+  return settingsScopes.get(projectId);
+}
+let currentSettings = settingsScope();
+let settingsRecords = currentSettings.records;
 let settingsInitialized = false;
 let settingsInitPromise;
 let settingsListenersInstalled = false;
-let settingsInitError = "";
+
 const SETTINGS_REFRESH_MS = 15_000;
 
 function settingsEscape(value) {
@@ -99,9 +108,40 @@ function settingsGroupFor(plugin) {
   if (/tool|exec|browser|search/.test(name)) return "Tools";
   return "General";
 }
+function settingsHref(page, projectId = currentSettings.projectId) {
+  return "#/settings" + (page ? "/" + page : "") + (projectId ? "?project=" + encodeURIComponent(projectId) : "");
+}
+function settingsScopePicker() {
+  if (typeof PROJECTS === "undefined" || (!PROJECTS.length && !currentSettings.projectId)) return "";
+  const id = currentSettings.projectId, selected = PROJECTS.find(p => p.id === id);
+  const label = id ? selected?.name || "Unavailable project" : "All projects";
+  return `<div class="settings-scope"><span>Applying settings for</span>
+    <button type="button" class="btn" data-settings-scope aria-haspopup="menu" aria-expanded="false" aria-label="Applying settings for ${settingsEscape(label)}">
+      ${selected ? projectMark(selected) : ""}<span>${settingsEscape(label)}</span>${icon("chevron-down", "chev")}
+    </button></div>`;
+}
+function settingsOpenScope(button) {
+  if (menuTrigger === button) return closeMenu(true);
+  const choice = (id, name, mark, path) => `<button type="button" class="mi" role="menuitemradio" aria-checked="${id === currentSettings.projectId}" data-scope-id="${settingsEscape(id)}">
+    ${mark}<span class="grow">${settingsEscape(name)}${path ? `<small>${settingsEscape(path)}</small>` : ""}</span>${icon("check", "ck")}</button>`;
+  const html = choice("", "All projects", icon("globe")) + "<hr>" +
+    PROJECTS.map(p => choice(p.id, p.name, projectMark(p), p.path)).join("");
+  openMenu(button, html, { label: "Apply settings to", cls: "settings-scope-menu", centered: phone(),
+    width: Math.min(innerWidth - 28, 300), maxHeight: 350, focus: '.mi[aria-checked="true"]' });
+  onMenu(item => {
+    const id = item.dataset.scopeId;
+    closeMenu(true);
+    if (id !== currentSettings.projectId) go(settingsHref(state.route.page, id));
+  });
+}
+function settingsActivePage(route) {
+  return navItem(route.page) || (currentSettings.projectId
+    ? navItem(settingsPageId("windline-agent")) || NAV_MAP.values().next().value
+    : navItem("chat"));
+}
 function rebuildSettingsNav() {
   const groups = [
-    { group: "General", items: [{ id: "chat", name: "Chat" }, { id: "appearance", name: "Appearance" }] },
+    { group: "General", items: currentSettings.projectId ? [] : [{ id: "chat", name: "Chat" }, { id: "appearance", name: "Appearance" }] },
     { group: "Models", items: [] }, { group: "Tools", items: [] },
   ];
   const byGroup = new Map(groups.map((group) => [group.group, group]));
@@ -116,28 +156,34 @@ function navItem(id) { return NAV_MAP.get(id); }
 function sideSettings(r) {
   const back = state.lastChat || "#/new";
   return `${sideTop(`<a class="row-btn" href="${settingsEscape(back)}" style="width:auto;text-decoration:none;margin-left:-8px;font-weight:550;font-size:14px">${icon("arrow-left")}Settings</a><span style="flex:1"></span>`)}
-    <nav class="list set-nav fade" data-k="set-nav" aria-label="Settings pages">${navGroups(r.page)}</nav>`;
+    <nav class="list set-nav fade" data-k="set-nav" aria-label="Settings pages">${navGroups(settingsActivePage(r)?.id)}</nav>`;
 }
 function navGroups(current) {
   function link(item) {
     const logo = item.provider && pluginBrands.get(item.provider)?.logo;
     const glyph = item.id === "chat" ? "message-square" : item.id === "appearance" ? "sun" : "settings";
-    return `<a href="#/settings/${settingsEscape(item.id)}" ${current === item.id ? 'aria-current="page"' : ""}>${logo ? logoSpan(logo) : icon(glyph)}<span>${settingsEscape(item.name)}</span>${icon("chevron-right", "nav-next")}</a>`;
+    return `<a href="${settingsEscape(settingsHref(item.id))}" ${current === item.id ? 'aria-current="page"' : ""}>${logo ? logoSpan(logo) : icon(glyph)}<span>${settingsEscape(item.name)}</span>${icon("chevron-right", "nav-next")}</a>`;
   }
   return SETTINGS_NAV.map(group => `<h2 class="group-h">${settingsEscape(group.group)}</h2>${group.items.map(link).join("")}`).join("");
 }
 function mainSettings(r) {
-  if (!r.page) return `${bar(`<h1 data-k="h:settings" data-fx="rise">Settings</h1>`)}<div class="scroll fade" data-k="scroll:settings" data-fx="swap"><nav class="page set-nav" aria-label="All settings">${navGroups(null)}</nav></div>`;
-  const item = navItem(r.page) || navItem("chat");
+  const picker = settingsScopePicker();
+  const scopeMessage = currentSettings.error
+    ? `<p class="settings-message settings-error" role="alert">${settingsEscape(currentSettings.error)}</p><button class="btn" data-settings-retry-scope>Try again</button>`
+    : currentSettings.loading ? '<p class="settings-message" role="status">Loading settings…</p>'
+    : !settingsRecords.size && currentSettings.projectId ? '<p class="settings-message" role="status">No project settings are available for this account.</p>' : "";
+  if (!r.page) return `${bar(`<h1 data-k="h:settings" data-fx="rise">Settings</h1>`)}<div class="scroll fade" data-k="scroll:settings" data-fx="swap"><nav class="page set-nav" aria-label="All settings">${picker}${scopeMessage}${navGroups(null)}</nav></div>`;
+  const item = settingsActivePage(r);
+  if (!item) return `${bar("<h1>Settings</h1>")}<div class="scroll"><div class="page">${picker}${scopeMessage}</div></div>`;
   const crumb = state.nav === "rail" && !phone()
     ? `<button class="pick" data-act="settings-switch" aria-haspopup="menu" aria-expanded="false" style="font-size:14px;font-weight:550;margin-left:-8px">${settingsEscape(item.name)}${icon("chevron-down", "chev")}</button>`
     : settingsEscape(item.name);
-  const back = phone() ? `<a class="ibtn" href="#/settings" aria-label="All settings" style="margin-left:-4px">${icon("arrow-left")}</a>` : "";
+  const back = phone() ? `<a class="ibtn" href="${settingsEscape(settingsHref())}" aria-label="All settings" style="margin-left:-4px">${icon("arrow-left")}</a>` : "";
   const head = phone() ? `<header class="bar">${back}<h1>${settingsEscape(item.name)}</h1></header>`
-    : bar(`<h1><a class="crumb" href="#/settings" style="text-decoration:none">Settings</a><span class="crumb-sep">/</span>${crumb}</h1>`);
+    : bar(`<h1><a class="crumb" href="${settingsEscape(settingsHref())}" style="text-decoration:none">Settings</a><span class="crumb-sep">/</span>${crumb}</h1>`);
   const record = item.provider && settingsRecords.get(item.provider);
   const scrollAttrs = record ? 'class="scroll fade settings-scroll" tabindex="-1"' : 'class="scroll fade"';
-  return `${head}<div ${scrollAttrs} id="scroll" data-k="scroll:settings:${settingsEscape(item.id)}" data-fx="swap"><div class="page">${settingsPage(item)}</div></div>${settingsSaveBar(record)}`;
+  return `${head}<div ${scrollAttrs} id="scroll" data-k="scroll:settings:${settingsEscape(currentSettings.projectId)}:${settingsEscape(item.id)}" data-fx="swap"><div class="page">${record ? picker : ""}${scopeMessage && currentSettings.error ? scopeMessage : ""}${settingsPage(item)}</div></div>${settingsSaveBar(record)}`;
 }
 function settingsSaveBar(record) {
   const dirty = record ? Object.keys(record.draft).length : 0;
@@ -152,7 +198,7 @@ function settingsPage(item) {
   const local = settingsLocalPages[item.id];
   if (local) {
     const extra = item.id === "appearance" && window.WindlineThemes ? window.WindlineThemes.renderGallery(state.settings.themePack || "mono", typeof theme === "function" ? theme() : "dark") : "";
-    return (settingsInitError ? `<p class="settings-message settings-error" role="alert">${settingsEscape(settingsInitError)}</p>` : "") + local.sections.map((data, index) => section(data, index)).join("") + extra;
+    return local.sections.map((data, index) => section(data, index)).join("") + extra;
   }
   const record = item.provider && settingsRecords.get(item.provider);
   const header = `<div class="page-h"><h2>${settingsEscape(item.name)}</h2><span class="plugin">${settingsEscape(item.provider || "")}</span><span class="grow"></span></div>`;
@@ -202,28 +248,33 @@ function settingsRenderConfigField(record, key, schema) {
   const meta = schema["x-windline"] || {}, title = schema.title || settingsHumanize(key);
   const id = `settings-${settingsHash(`${record.provider}/${key}`)}`;
   const dirty = Object.hasOwn(record.draft, key), raw = dirty ? record.draft[key] : record.description.values?.[key];
-  const value = raw === null || raw === undefined ? schema.default : raw;
+  const value = raw ?? settingsFallback(record, key);
+  const scoped = !!record.projectId, overridden = raw != null;
   const disabled = record.busy || record.stale || !record.description.writable;
   const options = settingsFieldOptions(record.description, meta, schema);
   const picker = !schema.writeOnly && ["model", "models", "tools", "multiselect"].includes(meta.control);
   const required = Array.isArray(record.description.schema?.required) && record.description.schema.required.includes(key);
-  const help = schema.description ? `<div class="help" id="${id}-help">${settingsEscape(schema.description)}</div>` : "";
+  const pinned = scoped && key === "defaultModel" && record.provider === "windline-agent" &&
+    PROJECTS.find(p => p.id === record.projectId)?.defaultModel;
+  const help = (schema.description ? `<div class="help" id="${id}-help">${settingsEscape(schema.description)}</div>` : "") +
+    (pinned ? '<div class="help">The model selected in Edit project takes precedence.</div>' : "");
   const context = { mode: "config", provider: record.provider, key, options, disabled, required };
   const control = schema.writeOnly === true
     ? `<span class="settings-disabled">Sensitive values are managed by the plugin.</span>`
     : picker ? settingsPickerField(meta.control, value, context, id)
     : settingsRenderSchemaValue(schema, value, context, [], id);
   const dirtyLabel = dirty ? `<span>${raw === null ? "Reset on save" : "Unsaved"}</span>` : "";
-  const timing = meta.live === true ? "Applies when saved" : "Takes effect after restart";
-  const reset = dirty || Object.hasOwn(record.description.values || {}, key)
-    ? `<button type="button" class="btn quiet sm" data-settings-reset="${settingsEscape(key)}" data-settings-provider="${settingsEscape(record.provider)}" ${disabled ? "disabled" : ""}>Use default</button>` : "";
-  const info = `<div class="settings-input-meta"><span>${timing}</span>${dirtyLabel}${picker ? reset : ""}</div>`;
+  const timing = scoped ? (overridden ? "Project override" : "Inherited from all projects")
+    : meta.live === true ? "Applies when saved" : "Takes effect after restart";
+  const reset = (scoped ? overridden : dirty || Object.hasOwn(record.description.values || {}, key))
+    ? `<button type="button" class="btn quiet sm" data-settings-reset="${settingsEscape(key)}" data-settings-provider="${settingsEscape(record.provider)}" ${disabled ? "disabled" : ""}>${scoped ? "Use inherited value" : "Use default"}</button>` : "";
+  const info = `<div class="settings-input-meta${scoped ? " scoped" : ""}"><span>${timing}</span>${dirtyLabel}${picker || scoped ? reset : ""}</div>`;
   const type = Array.isArray(schema.type) ? schema.type.find((entry) => entry !== "null") : schema.type;
   const complex = !picker && (type === "object" || type === "array" || ["multiline", "json"].includes(meta.control));
   const label = complex
     ? `<div class="settings-input-label" id="${id}-label">${settingsEscape(title)}${required ? '<span aria-hidden="true">*</span>' : ""}</div>`
     : `<label class="settings-input-label" id="${id}-label" for="${id}">${settingsEscape(title)}${required ? '<span aria-hidden="true">*</span>' : ""}</label>`;
-  return `<div class="srow-set settings-input${complex ? " stack" : ""}${picker ? " settings-picker-field" : ""}" data-setting-id="${settingsEscape(key)}"><div class="txt">${label}${help}${info}</div><div class="settings-control-line">${control}${picker ? "" : reset}</div></div>`;
+  return `<div class="srow-set settings-input${complex ? " stack" : ""}${picker ? " settings-picker-field" : ""}" data-setting-id="${settingsEscape(key)}"><div class="txt">${label}${help}${info}</div><div class="settings-control-line">${control}${picker || scoped ? "" : reset}</div></div>`;
 }
 function settingsFieldOptions(description, meta, schema) {
   if (meta.options && Array.isArray(description.options?.[meta.options])) return description.options[meta.options];
@@ -387,14 +438,24 @@ function settingsDeletePath(root, path) {
   if (Array.isArray(current) && Number.isInteger(last)) current.splice(last, 1); else delete current[last];
   return result;
 }
+function settingsFallback(record, key) {
+  const d = record.description;
+  return Object.hasOwn(d.inherited || {}, key) ? d.inherited[key] : d.schema.properties[key].default;
+}
 function settingsDraftValue(record, key) {
+  if (record.projectId) {
+    const raw = Object.hasOwn(record.draft, key) ? record.draft[key] : record.description.values?.[key];
+    const value = raw ?? settingsFallback(record, key);
+    return value === undefined ? settingsInitialValue(record.description.schema.properties[key]) : settingsCloneValue(value);
+  }
   if (Object.hasOwn(record.draft, key)) return record.draft[key] === null ? settingsInitialValue(record.description.schema.properties[key]) : record.draft[key];
   if (Object.hasOwn(record.description.values || {}, key)) return settingsCloneValue(record.description.values[key]);
   return settingsInitialValue(record.description.schema.properties[key]);
 }
 function settingsSetDraft(record, key, value) {
   if (record.stale || record.busy || !record.description?.writable) return;
-  if (Object.hasOwn(record.description.values || {}, key) && settingsSameValue(record.description.values[key], value)) delete record.draft[key];
+  const saved = Object.hasOwn(record.description.values || {}, key);
+  if (saved ? settingsSameValue(record.description.values[key], value) : record.projectId && value === null) delete record.draft[key];
   else settingsPut(record.draft, key, settingsCloneValue(value));
   record.error = "";
   record.describeSequence++;
@@ -406,11 +467,11 @@ function settingsSetDraft(record, key, value) {
 async function settingsDescribeDraft(record, sequence, draft) {
   if (sequence !== record.describeSequence) return;
   try {
-    const result = await settingsApi("describe", record.provider, { draft });
+    const result = await settingsApi("describe", record, { draft });
     if (sequence !== record.describeSequence || !settingsSameValue(draft, record.draft)) return;
     // Previewing choices must never rebase a pending write on another editor's save.
-    if (result.revision !== record.description.revision) record.stale = true;
-    else { record.description = result; record.error = ""; }
+    if (result.revision !== record.description.revision || result.projectRevision !== record.description.projectRevision) record.stale = true;
+    else settingsAccept(record, result);
   } catch (error) {
     if (sequence !== record.describeSequence) return;
     record.error = error instanceof Error ? error.message : "Dynamic choices could not be refreshed.";
@@ -448,18 +509,25 @@ function settingsHandleInputChange(event) {
 function settingsSwitch(button) {
   const html = SETTINGS_NAV.map((group) => `<div class="mh">${settingsEscape(group.group)}</div>${group.items.map((item) => `<button class="mi" role="menuitemradio" aria-checked="${state.route.page === item.id}" data-page="${settingsEscape(item.id)}"><span class="grow">${settingsEscape(item.name)}</span>${icon("check", "ck")}</button>`).join("")}`).join("");
   openMenu(button, html, { label: "Settings pages", maxHeight: innerHeight * 0.7 });
-  onMenu((item) => { closeMenu(); go(`#/settings/${item.dataset.page}`); });
+  onMenu((item) => { closeMenu(); go(settingsHref(item.dataset.page)); });
 }
-function settingsApi(method, plugin, extra = {}) { return api("config", { method, ...(plugin ? { plugin } : {}), ...extra }); }
+function settingsApi(method, record, extra = {}) {
+  const { provider, projectId } = record;
+  return api("config", { method, ...(provider ? { plugin: provider } : {}), ...(projectId ? { projectId } : {}), ...extra });
+}
 function settingsRetry(record, label = "Reload configuration") {
   return `<button type="button" class="btn" data-settings-refresh data-settings-provider="${settingsEscape(record.provider)}">${settingsEscape(label)}</button>`;
 }
 function settingsRender() { if (state.route?.view === "settings") render(); }
-function settingsRecord(provider) {
-  return { provider, pageId: settingsPageId(provider), description: null, draft: Object.create(null), error: "", busy: false, stale: false, refreshing: null, lastRefresh: 0, describeSequence: 0, describeTimer: null };
+function settingsRecord(provider, projectId = "") {
+  return { provider, projectId, pageId: settingsPageId(provider), description: null, draft: Object.create(null), error: "", busy: false, stale: false, refreshing: null, lastRefresh: 0, describeSequence: 0, describeTimer: null };
 }
 function settingsAccept(record, description, clearDraft = false) {
-  if (!description || description.plugin !== record.provider || !Number.isSafeInteger(description.revision)) return false;
+  if (!description || description.plugin !== record.provider || !Number.isSafeInteger(description.revision) ||
+      (description.projectId || "") !== record.projectId ||
+      (record.projectId && description.projectRevision !== null && !Number.isSafeInteger(description.projectRevision))) {
+    throw new Error("The server did not return settings for the selected scope.");
+  }
   record.description = description;
   if (clearDraft) record.draft = Object.create(null);
   record.stale = false; record.error = ""; record.lastRefresh = Date.now();
@@ -473,7 +541,7 @@ function settingsRefresh(record, redraw = true, discard = false) {
     record.busy = true;
     if (redraw) settingsRender();
     try {
-      const description = await settingsApi("describe", record.provider);
+      const description = await settingsApi("describe", record);
       settingsAccept(record, description, true); return true;
     } catch (error) {
       record.error = error instanceof Error ? error.message : "Configuration could not be loaded.";
@@ -485,15 +553,14 @@ function settingsRefresh(record, redraw = true, discard = false) {
   })();
   return record.refreshing;
 }
-function settingsChanged(plugin) {
-  if (!plugin || !settingsRecords.has(plugin)) {
-    return settingsReloadProviders().then(() => {
-      const record = plugin ? settingsRecords.get(plugin) : null;
-      if (record) return settingsChangedRecord(record);
-      rebuildSettingsNav(); settingsRender();
-    }).catch((error) => { settingsInitError = error instanceof Error ? error.message : "Configuration providers could not be refreshed."; settingsRender(); });
-  }
-  return settingsChangedRecord(settingsRecords.get(plugin));
+async function settingsChanged(plugin) {
+  const scope = currentSettings;
+  if (!plugin || !scope.records.has(plugin)) await settingsReloadProviders(scope);
+  if (scope !== currentSettings) return;
+  const active = state.route?.view === "settings" && settingsActivePage(state.route)?.provider;
+  const record = scope.records.get(plugin || active);
+  if (record) return settingsChangedRecord(record);
+  settingsRender();
 }
 function settingsChangedRecord(record) {
   if (!record || record.busy) return Promise.resolve();
@@ -501,46 +568,80 @@ function settingsChangedRecord(record) {
   clearTimeout(record.describeTimer);
   return settingsDescribeDraft(record, ++record.describeSequence, settingsCloneValue(record.draft));
 }
-async function settingsReloadProviders() {
-  const entries = await settingsApi("list", undefined, { includeTitles: true });
-  const titles = new Map();
-  for (const entry of entries) {
-    const plugin = typeof entry === "string" ? entry : entry?.plugin;
-    if (typeof plugin === "string" && plugin) titles.set(plugin, entry.title);
+async function settingsReloadProviders(scope = currentSettings) {
+  const sequence = ++scope.sequence;
+  scope.loading = true;
+  scope.error = "";
+  try {
+    const entries = await settingsApi("list", scope, { includeTitles: true });
+    if (sequence !== scope.sequence) return;
+    const titles = new Map();
+    for (const entry of entries) {
+      const plugin = typeof entry === "string" ? entry : entry?.plugin;
+      if (typeof plugin === "string" && plugin) titles.set(plugin, entry.title);
+    }
+    for (const [plugin, record] of scope.records) if (!titles.has(plugin)) {
+      clearTimeout(record.describeTimer);
+      scope.records.delete(plugin);
+    }
+    for (const plugin of [...titles.keys()].sort()) {
+      const record = scope.records.get(plugin) || settingsRecord(plugin, scope.projectId);
+      record.title = titles.get(plugin);
+      scope.records.set(plugin, record);
+    }
+  } catch (error) {
+    if (sequence === scope.sequence) scope.error = error instanceof Error ? error.message : "Configuration providers could not be listed.";
+  } finally {
+    if (sequence === scope.sequence) scope.loading = false;
+    if (scope === currentSettings) rebuildSettingsNav();
   }
-  settingsInitError = "";
-  for (const plugin of settingsRecords.keys()) if (!titles.has(plugin)) settingsRecords.delete(plugin);
-  for (const plugin of [...titles.keys()].sort()) {
-    const record = settingsRecords.get(plugin) || settingsRecord(plugin);
-    record.title = titles.get(plugin);
-    settingsRecords.set(plugin, record);
-  }
-  rebuildSettingsNav();
 }
 function settingsSync(route) {
+  if (route?.view === "settings" && currentSettings.projectId !== (route.projectId || "")) {
+    const scope = settingsScope(route.projectId || "");
+    currentSettings = scope;
+    settingsRecords = scope.records;
+    for (const record of settingsRecords.values()) record.lastRefresh = 0;
+    void settingsReloadProviders(scope).then(() => {
+      if (currentSettings === scope) settingsRender();
+    });
+  }
   rebuildSettingsNav();
   if (!settingsInitialized || !route || route.view !== "settings") return;
-  const item = route.page ? navItem(route.page) : null, active = item?.provider && settingsRecords.get(item.provider);
+  const item = route.page ? settingsActivePage(route) : null, active = item?.provider && settingsRecords.get(item.provider);
   if (active && !active.busy && !active.refreshing && !active.stale && !Object.keys(active.draft).length &&
-      (!active.description || Date.now() - active.lastRefresh > SETTINGS_REFRESH_MS)) void settingsRefresh(active);
+      (!active.description || Date.now() - active.lastRefresh > SETTINGS_REFRESH_MS)) void settingsRefresh(active, false).then(settingsRender);
 }
 async function settingsInit() {
   if (settingsInitialized) return;
   if (settingsInitPromise) return settingsInitPromise;
   settingsInitPromise = (async () => {
-    settingsInstallListeners(); settingsInitError = "";
-    try { await settingsReloadProviders(); }
-    catch (error) { settingsRecords.clear(); settingsInitError = error instanceof Error ? error.message : "Configuration providers could not be listed."; }
+    settingsInstallListeners();
+    await settingsReloadProviders();
     settingsInitialized = true; rebuildSettingsNav();
   })().finally(() => { settingsInitPromise = null; });
   return settingsInitPromise;
 }
 async function settingsClose() {
-  for (const record of settingsRecords.values()) clearTimeout(record.describeTimer);
-  settingsRecords.clear(); settingsInitialized = false; settingsInitError = ""; rebuildSettingsNav();
+  for (const scope of settingsScopes.values()) {
+    scope.sequence++;
+    for (const record of scope.records.values()) clearTimeout(record.describeTimer);
+  }
+  settingsScopes.clear();
+  currentSettings = settingsScope();
+  settingsRecords = currentSettings.records;
+  settingsInitialized = false;
+  rebuildSettingsNav();
+}
+function settingsPending() {
+  for (const scope of settingsScopes.values()) {
+    for (const record of scope.records.values()) if (record.busy || Object.keys(record.draft).length) return true;
+  }
+  return false;
 }
 function settingsReset(record, key) {
   if (!record.description?.writable || record.stale || record.busy) return;
+  if (record.projectId) return settingsSetDraft(record, key, null);
   if (Object.hasOwn(record.draft, key) || Object.hasOwn(record.description.values || {}, key)) settingsPut(record.draft, key, null);
   else delete record.draft[key];
   record.error = ""; record.describeSequence++; clearTimeout(record.describeTimer);
@@ -554,6 +655,8 @@ function settingsPathValue(button) {
 function settingsHandleClick(event) {
   const button = event.target?.closest?.("button");
   if (!button) return;
+  if (button.hasAttribute("data-settings-scope")) { event.stopPropagation(); settingsOpenScope(button); return; }
+  if (button.hasAttribute("data-settings-retry-scope")) { void settingsChanged(); return; }
   const record = settingsRecords.get(button.dataset.settingsProvider);
   if (!record) return;
   if (button.dataset.settingsPicker !== undefined) {
@@ -610,7 +713,20 @@ function settingsSave(record) {
   clearTimeout(record.describeTimer); record.describeSequence++; record.busy = true; record.error = "";
   const patch = settingsCloneValue(record.draft), revision = record.description.revision;
   settingsRender();
-  return settingsApi("patch", record.provider, { revision, patch }).then((description) => settingsAccept(record, description, true)).catch((error) => {
+  const target = record.projectId ? { projectRevision: record.description.projectRevision } : {};
+  return settingsApi("patch", record, { revision, patch, ...target }).then((description) => {
+    settingsAccept(record, description, true);
+    if (record.projectId) {
+      // A project revision covers all plugin overrides in the same layer.
+      for (const other of settingsScopes.get(record.projectId)?.records.values() || []) {
+        if (other === record) continue;
+        other.lastRefresh = 0;
+        if (other.description && other.description.projectRevision === target.projectRevision)
+          other.description = { ...other.description, projectRevision: description.projectRevision };
+      }
+      if (record.provider === "windline-agent") void refreshWorkspace().catch(report);
+    }
+  }).catch((error) => {
     record.stale = settingsNeedsReload(error);
     record.error = error instanceof Error ? error.message : "Changes could not be saved.";
     if (record.stale) record.error += " Reload to review the latest configuration.";
@@ -687,7 +803,7 @@ async function settingsRunAction(record, action, input, confirmed, revision = re
   record.busy = true; record.error = ""; settingsRender();
   const payload = input;
   try {
-    const response = settingsApi("action", record.provider, { revision, id: action.id, input: payload, ...(confirmed ? { confirmed: true } : {}) });
+    const response = settingsApi("action", record, { revision, id: action.id, input: payload, ...(confirmed ? { confirmed: true } : {}) });
     input = null;
     settingsAccept(record, await response, true);
   } catch (error) {
@@ -704,4 +820,4 @@ function settingsInstallListeners() {
   document.addEventListener("change", settingsHandleInputChange, true);
   document.addEventListener("click", settingsHandleClick, true);
 }
-var Settings = { init: settingsInit, sync: settingsSync, changed: settingsChanged, close: settingsClose, sideSettings, mainSettings, settingsSwitch };
+var Settings = { pending: settingsPending, init: settingsInit, sync: settingsSync, changed: settingsChanged, close: settingsClose, sideSettings, mainSettings, settingsSwitch };

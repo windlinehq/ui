@@ -70,7 +70,10 @@ function route() {
   if (a === "signin" && !WindlineAuth.signedIn) return { view: "signin", provider: b || "", query: query || "" };
   if (!WindlineAuth.signedIn) return { view: "signin", provider: "", query: "", gated: true };
   if (a === "s" && session(b)) return { view: "session", id: b };
-  if (a === "settings") return { view: "settings", page: b || (phone() ? null : "chat") };
+  if (a === "settings") {
+    const projectId = new URLSearchParams(query).get("project") || "";
+    return { view: "settings", page: b || (phone() ? null : "chat"), projectId };
+  }
   return { view: "new" };
 }
 const go = (hash) => { if (location.hash !== hash) location.hash = hash; else render(); };
@@ -136,7 +139,7 @@ if (window.visualViewport) {
 
 // Settings pages sit deeper than chat, and a settings page deeper than the list; swaps slide that way.
 const depth = (x) => (x.view === "settings" ? (x.page ? 2 : 1) : 0);
-const sameRoute = (a, b) => !!a && !!b && a.view === b.view && a.id === b.id && a.page === b.page && a.provider === b.provider && a.query === b.query;
+const sameRoute = (a, b) => !!a && !!b && a.view === b.view && a.id === b.id && a.page === b.page && a.projectId === b.projectId && a.provider === b.provider && a.query === b.query;
 
 // The sign-in page replaces the whole frame; the shell swaps back in once you're signed in.
 // Choosing a provider goes deeper (slides from the right); "Sign-in methods" comes back.
@@ -1312,6 +1315,7 @@ function projectMenu(add = false) {
   const rows = PROJECTS.map(p => `<div class="project-option">
     <button class="mi" aria-pressed="${p.id === state.project}" data-p="${esc(p.id)}">
       ${projectMark(p)}<span class="grow">${esc(p.name)}</span>${p.id === state.project ? icon("check") : ""}</button>
+    <button class="ibtn sm" data-project-settings="${esc(p.id)}" aria-label="Settings for ${esc(p.name)}" title="Project settings">${icon("settings")}</button>
     <button class="ibtn sm" data-edit="${esc(p.id)}" aria-label="Edit ${esc(p.name)}" title="Edit project">${icon("pencil")}</button>
     </div>`);
   const pop = document.createElement("section");
@@ -1359,9 +1363,12 @@ function projectMenu(add = false) {
   }
   picker.addEventListener("keydown", e => moveMenuFocus(e, picker));
   pop.addEventListener("click", e => {
-    const it = e.target.closest("[data-p], [data-edit], [data-add-project]");
+    const it = e.target.closest("[data-p], [data-project-settings], [data-edit], [data-add-project]");
     if (!it) return;
-    if (it.dataset.p !== undefined) {
+    if (it.dataset.projectSettings) {
+      closeProjects();
+      go(settingsHref(settingsPageId("windline-agent"), it.dataset.projectSettings));
+    } else if (it.dataset.p !== undefined) {
       closeProjects();
       switchProject(it.dataset.p);
     } else edit(it, it.dataset.edit ? project(it.dataset.edit) : null);

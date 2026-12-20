@@ -59,9 +59,14 @@ The setup command grants project management, session creation, model discovery a
 
 - `--native-tools` grants `inference.native_tools.use`. Both operator configuration switches above are also required.
 - `--settings` grants `config.plugins.<plugin>.read` and `.write` for the shared Agent and selected provider configuration. Changes can affect other users.
+- `--project-settings` grants the user, issuer and Agent service read and override access for installed Agent, Files, Shell and Context plugins. This flag grants no installation-wide writes. Use Agent and Core with SDK 0.3.3 or later.
 - `--context-settings` separately grants read and write access to Windline Context configuration. This includes the shared persona, instruction patterns and compaction threshold. Grant it only to trusted operators. Agent also needs `context.prompt.read` on its service account as described in the Context setup instructions.
 - `--browse` allows listing directory names within `projectRoots`, falling back to the server account’s home directory. Set narrow roots on shared systems. Manual path entry works without this grant.
 - `--files` independently grants the file viewer access to supported files anywhere the server account can read. Omit it to keep disk reads disabled for a new account.
+
+In Settings, open a plugin and choose a project from **Applying settings for**. You can also open the gear beside a project in the project switcher. **All projects** edits the shared defaults. A project shows only settings the plugin allows it to override. Choose **Use inherited value** and save to remove an override. Drafts stay separate as you switch projects.
+
+Saved settings apply to future runs. A model chosen explicitly for a session or in **Edit project** takes precedence over the Agent default.
 
 For a new sign-in, run `windline plugin localauth user attach asher alice` and enter a password at the hidden prompts. This links the username `alice` to Core user `asher`. Check `windline plugin codex status` and use `windline plugin codex login` if needed. The plugin has its own Codex home.
 
@@ -175,6 +180,7 @@ bun test/installation.ts
 bunx playwright install chromium
 bun run browser
 bun run browser --hot-reload
+bun run browser --project-settings
 ```
 
 Set `CHROMIUM` for an existing executable, `SCREENSHOTS` for a different output folder, and `REFERENCE_URL` for a running local prototype. The browser journey compares the main panel, header, composer, input, and toolbar geometry with that reference at desktop and mobile sizes. It writes PNGs to the ignored screenshots directory. The tests create temporary homes and accounts, exercise real Core, Agent and localauth, and remove the homes on shutdown. The browser journey uses deterministic test inference. The Codex integration suite runs the real Windline Codex plugin against its local test app-server. No paid model, provider credentials or existing user data are needed.

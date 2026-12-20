@@ -9,7 +9,7 @@
   function reloadBlocker() {
     if (sending.size) return "the message to finish sending";
     if (WindlineAttach.hasDrafts()) return "you to send or remove draft attachments";
-    if ([...settingsRecords.values()].some(record => record.busy || record.snapshot?.dirty?.length))
+    if (Settings.pending())
       return "you to finish editing settings";
   }
 

@@ -79,8 +79,18 @@ export async function dispatch(
           return [];
         }),
         call("listSessions", { cursor, limit: 150, delegation }),
-        cursor ? undefined : ctx.config.list(token).catch(() => []),
+        cursor ? undefined : ctx.config.list(token).catch((): string[] => []),
       ]);
+      // The composer sends its visible selection explicitly, so resolve the same
+      // fallback as Agent without turning it into an explicit project selection.
+      const workspaceProjects = projects && configPlugins?.includes(plugin)
+        ? await Promise.all(projects.map(async project => {
+            if (project.defaultModel) return project;
+            const layer = await call("getProjectConfig", project.id, plugin, auth).catch(() => undefined);
+            const fallback = model.safeParse(layer?.overrides.defaultModel);
+            return fallback.success ? { ...project, configDefaultModel: fallback.data } : project;
+          }))
+        : projects;
       const sessions = await Promise.all(
         page.sessions.map(async (s) => {
           const state = await getState(s.id);
@@ -95,7 +105,7 @@ export async function dispatch(
         ...(configPlugins ?? []),
       ]);
       return {
-        projects, models, plugins, sessions, canBrowseProjects, nextCursor: page.nextCursor,
+        projects: workspaceProjects, models, plugins, sessions, canBrowseProjects, nextCursor: page.nextCursor,
         defaultApprovalMode: page.defaultApprovalMode,
       };
     }

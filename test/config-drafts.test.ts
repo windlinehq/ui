@@ -95,3 +95,69 @@ test("an action grant works on a read-only form and structured options compare b
   expect(run('settingsSameValue({ model: "a", provider: "p" }, { provider: "p", model: "a" })')).toBe(true);
   expect(run('settingsSameValue(["a", "b"], ["b", "a"])')).toBe(false);
 });
+
+test("an inherited model keeps its provider and speed when editing effort, including after a staged reset", async () => {
+  const { run } = editor(4);
+  run(`
+    const setTimeout = () => 1;
+    const scoped = settingsRecord("agent", "first");
+    const inherited = { provider: "provider", model: "full", fast: true, effort: "low" };
+    const saved = { ...inherited, model: "other" };
+    settingsAccept(scoped, {
+      plugin: "agent", revision: 4, projectId: "first", projectRevision: 3, writable: true,
+      schema: { properties: { model: { title: "Default model" } } },
+      values: { model: saved }, inherited: { model: inherited },
+    });
+    settingsReset(scoped, "model");
+  `);
+  expect(run("scoped.draft.model")).toBeNull();
+  expect(run('settingsDraftValue(scoped, "model")')).toEqual(run("inherited"));
+  run(`
+    settingsSetDraft(scoped, "model", settingsWritePath(settingsDraftValue(scoped, "model"), ["effort"], "high"));
+    const writes = [];
+    api = async (_, input) => {
+      writes.push(input);
+      return { ...scoped.description, projectRevision: 4, values: input.patch };
+    };
+    currentSettings = settingsScope("second");
+    settingsRecords = currentSettings.records;
+  `);
+  await run("settingsSave(scoped)");
+  expect(run("writes")).toEqual([{
+    method: "patch", plugin: "agent", projectId: "first", revision: 4, projectRevision: 3,
+    patch: { model: { provider: "provider", model: "full", fast: true, effort: "high" } },
+  }]);
+  expect(run("inherited.effort")).toBe("low");
+  expect(run("scoped.description.projectRevision")).toBe(4);
+});
+
+test("a project conflict blocks saves even when the installation revision is unchanged", async () => {
+  const { run } = editor(1);
+  run(`
+    page.projectId = "first";
+    Object.assign(page.description, { projectId: "first", projectRevision: null });
+    api = async () => ({ ...page.description, projectRevision: 2 });
+  `);
+  await run('settingsDescribeDraft(page, 0, { model: "mine" })');
+  expect(run("page.stale")).toBe(true);
+  expect(run("page.description.projectRevision")).toBeNull();
+  expect(run("page.draft.model")).toBe("mine");
+});
+
+test("scoped requests reject unscoped descriptions and replies arriving out of order stay separate", async () => {
+  const { run } = editor(1);
+  run(`
+    const a = settingsRecord("agent", "a");
+    const b = settingsRecord("agent", "b");
+    const late = Promise.withResolvers();
+    const description = { plugin: "agent", revision: 1, projectRevision: 3, writable: true };
+    api = (_, request) => request.projectId === "a" ? late.promise : Promise.resolve({ ...description, projectId: "b" });
+    const earlier = settingsRefresh(a);
+  `);
+  await run("settingsRefresh(b)");
+  await run('late.resolve({ ...description, projectId: "a" }); earlier');
+  expect(run("b.description.projectId")).toBe("b");
+  expect(run("a.description.projectId")).toBe("a");
+  expect(() => run("settingsAccept(a, description)")).toThrow(/selected scope/);
+  expect(() => run("settingsAccept(b, a.description)")).toThrow(/selected scope/);
+});

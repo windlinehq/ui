@@ -231,3 +231,32 @@
 .theme-star[aria-pressed="true"] svg { fill: currentColor; }
 .theme-color-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 10px; margin-top: 12px; }
 .theme-color-row input[type="color"] { width: 100%; height: 34px; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--r-small); background: var(--raised); }
+
+/* Project scope appears above the plugin heading and the mobile settings list. */
+.settings-scope {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px;
+  margin: 4px 0 26px; color: var(--muted); font-size: 13.5px;
+}
+.settings-scope .btn {
+  min-width: 0; max-width: min(100%, 320px); height: 30px; padding-inline: 10px 7px;
+  gap: 6px; color: var(--text); font-size: inherit; font-weight: 500;
+}
+.settings-scope .btn > span:not(.logo) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.settings-scope .chev { color: var(--faint); width: 14px; height: 14px; }
+.settings-scope-menu { max-height: min(360px, 70dvh); overflow-y: auto; }
+.settings-scope-menu .mi { padding-block: 7px; }
+.settings-scope-menu .mi small {
+  display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  color: var(--faint); font-size: 11.5px; margin-top: 2px;
+}
+.settings-input-meta.scoped { align-items: center; gap: 0 9px; min-height: 22px; color: var(--muted); }
+.settings-input-meta.scoped .btn {
+  height: 22px; min-height: 22px; margin: 0; padding: 0 3px; font-size: inherit;
+  color: var(--text); text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--line-strong);
+}
+@media (max-width: 600px) {
+  .settings-scope { margin: 4px 0 18px; font-size: 13px; }
+  .settings-scope .btn { height: 34px; }
+  .settings-scope-menu .mi { min-height: 44px; }
+  .settings-input-meta.scoped .btn { min-height: 32px; }
+}

@@ -76,7 +76,8 @@ function catalog(models) {
 }
 
 function modelDefaults() {
-  return project(state.project).defaultModel || HARNESSES.flatMap(h => h.models)
+  const p = project(state.project);
+  return p.defaultModel || p.configDefaultModel || HARNESSES.flatMap(h => h.models)
     .find(m => m.agentDefault && isPickerVisibleModel(m))?.agentDefault;
 }
 
