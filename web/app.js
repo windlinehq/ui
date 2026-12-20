@@ -17,6 +17,7 @@ const mqDark = matchMedia("(prefers-color-scheme: dark)");
 const reduced = () => mqReduce.matches || state.settings.reduceMotion;
 const phone = () => mqPhone.matches;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+const NEW_KEY = isMac ? "⇧⌘O" : "Ctrl+Shift+O";
 const FMT_SHORT = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" });
 const FMT_DAY = new Intl.DateTimeFormat("en", { weekday: "short", month: "short", day: "numeric" });
 const FMT_24 = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -266,7 +267,7 @@ function theme() {
 function sideTop(extra = "") {
   return `<div class="side-top">${extra || `<span class="brand">${mark(26, "Windline")}</span>`}
     ${extra ? "" : `<button class="ibtn" data-act="palette" title="Search (${isMac ? "⌘" : "Ctrl+"}K)" aria-label="Search" aria-haspopup="dialog">${icon("search")}</button>
-    <button class="ibtn" data-act="new" title="New session" aria-label="New session">${icon("square-pen")}</button>`}
+    <button class="ibtn" data-act="new" title="New session (${NEW_KEY})" aria-label="New session" aria-keyshortcuts="${isMac ? "Meta" : "Control"}+Shift+O">${icon("square-pen")}</button>`}
     <button class="ibtn collapse" data-act="collapse" title="Collapse sidebar (${isMac ? "⌘" : "Ctrl+"}B)" aria-label="Collapse sidebar">${icon("panel-left")}</button></div>`;
 }
 
@@ -337,7 +338,7 @@ function rail(r) {
   return `<div class="rail">
     <button class="ibtn" data-act="expand" aria-label="Expand sidebar" title="Expand sidebar (${isMac ? "⌘" : "Ctrl+"}B)">${icon("panel-left-open")}</button>
     <div class="sep"></div>
-    <button class="ibtn" data-act="new" aria-label="New session" title="New session">${icon("square-pen")}</button>
+    <button class="ibtn" data-act="new" aria-label="New session" aria-keyshortcuts="${isMac ? "Meta" : "Control"}+Shift+O" title="New session (${NEW_KEY})">${icon("square-pen")}</button>
     <button class="ibtn" data-act="palette" aria-label="Search" aria-haspopup="dialog" title="Search (${isMac ? "⌘" : "Ctrl+"}K)">${icon("search")}</button>
     <button class="ibtn" data-act="expand" aria-label="Sessions${waiting ? `, ${waiting} waiting on you` : ""}" title="Sessions">${icon("list")}${waiting ? `<span class="badge" data-k="b:${waiting}" data-fx="pop">${waiting}</span>` : ""}</button>
     <div class="spacer"></div>
@@ -1240,6 +1241,12 @@ document.addEventListener("keydown", (e) => {
   if (WindlineAttach.isPeeking()) return;
   if ($(".dialog:not(.is-leaving)") && e.key !== "Escape") return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") { e.preventDefault(); setNav(state.nav === "open" ? "rail" : "open"); return; }
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.code === "KeyO") {
+    e.preventDefault();
+    closePalette(); closeMenu();
+    state.drawer = false; state.focusInput = true; go("#/new");
+    return;
+  }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if ($(".palette:not(.is-leaving)")) closePalette(); else palette(document.activeElement); return; }
   if (e.key === "Escape") {
     if ($(".palette:not(.is-leaving)")) { closePalette(); return; }
@@ -1585,7 +1592,7 @@ function palette(trigger, opts = {}) {
   paletteTrigger = trigger;
   const r = state.route;
   const actions = [
-    { label: "New session", hint: project(state.project).name, icon: "square-pen", run: () => { state.drawer = false; state.focusInput = true; go("#/new"); } },
+    { label: "New session", hint: project(state.project).name, icon: "square-pen", ...(phone() ? {} : { kbd: NEW_KEY }), run: () => { state.drawer = false; state.focusInput = true; go("#/new"); } },
     ...(r.id ? [{label: "Find in session", icon: "search", run: () => palette(trigger, {history:true, scope:"current"})}] : []),
     { label: "Session history", icon: "history", run: () => palette(trigger, {history: true}) },
     { label: "Add project", icon: "plus", run: () => projectMenu(true) },
