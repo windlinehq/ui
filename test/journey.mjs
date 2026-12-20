@@ -971,6 +971,22 @@ try {
   await click(".main [data-cancel]");
   assert.ok(await page.locator("[data-act=add-project]").evaluate(el => el === document.activeElement));
   await click("[data-act=add-project]");
+  assert.equal(await page.locator(".main .project-head button").getAttribute("aria-label"), "Back");
+  // Add project from the palette or sidebar reuses the one landing editor, keeping typing and focus.
+  await page.locator(".main [name=project]").fill("Draft");
+  await page.keyboard.press("Control+K");
+  await page.locator(".palette").waitFor();
+  await page.locator(".palette").getByText("Add project").first().click();
+  assert.equal(await page.locator(".project-editor").count(), 1);
+  assert.equal(await page.locator(".project-menu").count(), 0);
+  assert.equal(await page.locator(".main [name=project]").inputValue(), "Draft");
+  await page.locator("[data-act=drawer]").click();
+  await page.locator(".side-full .project-btn").click();
+  assert.equal(await page.locator(".project-editor").count(), 1);
+  assert.equal(await page.locator(".project-menu").count(), 0);
+  assert.equal(await page.locator(".main [name=project]").inputValue(), "Draft");
+  assert.equal(await page.locator("#app").getAttribute("data-drawer"), "closed");
+  await page.locator(".main [name=project]").fill("");
   assert.equal(await page.locator(".project-browser").isVisible(), false);
   await page.getByRole("button", { name: "Choose folder" }).click();
   assert.equal(await page.locator(".project-form").isVisible(), false);

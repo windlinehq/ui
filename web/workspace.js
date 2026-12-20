@@ -130,7 +130,9 @@ function projectForm(d, p, cancel) {
   const current = p?.defaultModel;
   const currentIndex = current ? models.findIndex((m) => m.provider === current.provider && m.id === current.model) : -1;
   const options = models.map((m,i)=>`<option value="${i}" ${i === currentIndex ? "selected" : ""}>${esc(m.name)} · ${esc(harness(m.provider).name)}</option>`).join("");
-  d.innerHTML = `<div class="project-head"><button class="ibtn" aria-label="Back to projects">${icon("arrow-left")}</button><span></span></div>
+  // With no saved projects there is nothing to go back to, so the control just goes back.
+  const backLabel = projects.length ? "Back to projects" : "Back";
+  d.innerHTML = `<div class="project-head"><button class="ibtn" aria-label="${backLabel}">${icon("arrow-left")}</button><span></span></div>
     <form class="workspace-form project-form" autocomplete="off">
       <button type="button" class="btn project-browse" data-browse-folder>${icon("folder")}<span></span>${icon("chevron-right")}</button>
       <label>Project name<input name="project" maxlength="64" placeholder="Name this project" value="${esc(p?.name || "")}"></label>
@@ -249,7 +251,7 @@ function projectForm(d, p, cancel) {
     browser.hidden = true;
     form.hidden = false;
     heading.textContent = title;
-    back.setAttribute("aria-label", "Back to projects");
+    back.setAttribute("aria-label", backLabel);
     Motion.enter(form, "back");
     browseButton.focus({ preventScroll: true });
   }

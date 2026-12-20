@@ -367,6 +367,12 @@ function firstProjectEditor() {
   const slot = $(".first-project-slot");
   if (!slot) return projectMenu(true);
   const content = $(".project-content", slot);
+  const open = $(".project-editor", content);
+  if (open) {
+    // One draft: a second request returns to it, keeping the step, typing and any focus already inside.
+    if (!open.contains(document.activeElement)) $(".project-browser:not([hidden]) [data-use-folder], [data-browse-folder]", open)?.focus({ preventScroll: true });
+    return;
+  }
   watchProjectHeight(slot);
   const editor = document.createElement("section");
   editor.className = "project-editor";
@@ -1390,6 +1396,13 @@ function closeProjects(refocus = false) {
 }
 
 function projectMenu(add = false) {
+  // The empty landing already hosts the editor, so the sidebar and palette reuse it instead of opening a second one.
+  if (!PROJECTS.length && $(".first-project-slot")) {
+    closePalette(); closeMenu();
+    if (phone() && state.drawer) setNav("rail");
+    firstProjectEditor();
+    return;
+  }
   if ($(".project-menu")) {
     closeProjects();
     if (!add) return;
