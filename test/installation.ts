@@ -251,7 +251,7 @@ export async function installation(
     permissions.createUser(userId);
     await activeCore.runPlugin("localauth", ["setup"]);
     const args = ["setup", userId, provider, "--files", "--browse"];
-    if (!codex || codex.native) args.push("--settings");
+    if (!projectSettings && (!codex || codex.native)) args.push("--settings");
     if (projectSettings) args.push("--project-settings");
     if (codex?.native) args.push("--native-tools");
     assert.equal(await activeCore.runPlugin("windline-ui", args), 0);

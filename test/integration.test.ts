@@ -336,14 +336,12 @@ test("project settings HTTP API scopes contextual Agent config", async () => {
     const projectB = await call<Project>("createProject", { name: "Project B", workspaceDir });
     const plugin = "windline-agent";
 
-    const globalBefore = await call<ProjectConfigDescription>("config", { method: "describe", plugin });
-    const global = await call<ProjectConfigDescription>("config", {
-      method: "patch",
-      plugin,
-      revision: globalBefore.revision,
-      patch: { utilityModelEnabled: true },
+    const global = await call<ProjectConfigDescription>("config", { method: "describe", plugin });
+    expect(global.writable).toBeFalse();
+    const denied = await post("config", {
+      method: "patch", plugin, revision: global.revision, patch: { utilityModelEnabled: true },
     });
-    expect(global.values.utilityModelEnabled).toBeTrue();
+    expect(denied.status).toBe(403);
 
     const titles = await call<{ plugin: string; title: string }[]>("config", {
       method: "list",
@@ -365,7 +363,7 @@ test("project settings HTTP API scopes contextual Agent config", async () => {
       values: {},
       writable: true,
     });
-    expect(initial.inherited?.utilityModelEnabled).toBeTrue();
+    expect(initial.inherited?.utilityModelEnabled).toEqual(global.values.utilityModelEnabled);
     expect(initial.inherited?.defaultModel).toEqual(global.values.defaultModel);
     const properties = Object.keys(initial.schema.properties ?? {}).sort();
     expect(properties).toEqual([
@@ -377,8 +375,14 @@ test("project settings HTTP API scopes contextual Agent config", async () => {
     ]);
     expect(Object.keys(initial.options ?? {}).sort()).toEqual(["modelRefs"]);
     expect(initial.options?.modelRefs).toContainEqual(
-      expect.objectContaining({ provider: inferenceProvider, value: `${inferenceProvider}/${inferenceModel}` }),
+      expect.objectContaining({ value: { provider: inferenceProvider, model: inferenceModel } }),
     );
+
+    const preview = await call<ProjectConfigDescription>("config", {
+      method: "describe", plugin, projectId: projectA.id, draft: { utilityModelEnabled: true },
+    });
+    expect(preview.values).toEqual({});
+    expect(preview.projectRevision).toBeNull();
 
     const changed = await call<ProjectConfigDescription>("config", {
       method: "patch",
@@ -386,11 +390,11 @@ test("project settings HTTP API scopes contextual Agent config", async () => {
       projectId: projectA.id,
       revision: initial.revision,
       projectRevision: initial.projectRevision,
-      patch: { utilityModelEnabled: false },
+      patch: { utilityModelEnabled: true },
     });
     expect(changed.projectRevision).toBeNumber();
-    expect(changed.values).toEqual({ utilityModelEnabled: false });
-    expect(changed.inherited?.utilityModelEnabled).toBeTrue();
+    expect(changed.values).toEqual({ utilityModelEnabled: true });
+    expect(changed.inherited?.utilityModelEnabled).toEqual(global.values.utilityModelEnabled);
 
     const stale = await post("config", {
       method: "patch",
@@ -416,7 +420,7 @@ test("project settings HTTP API scopes contextual Agent config", async () => {
       plugin,
       projectId: projectA.id,
     });
-    expect(unchangedProject.values).toEqual({ utilityModelEnabled: false });
+    expect(unchangedProject.values).toEqual({ utilityModelEnabled: true });
 
     const otherProject = await call<ProjectConfigDescription>("config", {
       method: "describe",
@@ -424,7 +428,7 @@ test("project settings HTTP API scopes contextual Agent config", async () => {
       projectId: projectB.id,
     });
     expect(otherProject).toMatchObject({ projectId: projectB.id, projectRevision: null, values: {} });
-    expect(otherProject.inherited?.utilityModelEnabled).toBeTrue();
+    expect(otherProject.inherited?.utilityModelEnabled).toEqual(global.values.utilityModelEnabled);
 
     const reset = await call<ProjectConfigDescription>("config", {
       method: "patch",
@@ -435,7 +439,7 @@ test("project settings HTTP API scopes contextual Agent config", async () => {
       patch: { utilityModelEnabled: null },
     });
     expect(reset.values).toEqual({});
-    expect(reset.inherited?.utilityModelEnabled).toBeTrue();
+    expect(reset.inherited?.utilityModelEnabled).toEqual(global.values.utilityModelEnabled);
 
     const globalAfter = await call<ProjectConfigDescription>("config", { method: "describe", plugin });
     expect(globalAfter.revision).toBe(global.revision);
