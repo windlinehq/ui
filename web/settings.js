@@ -276,11 +276,18 @@ function settingsRenderConfigField(record, key, schema) {
     : `<label class="settings-input-label" id="${id}-label" for="${id}">${settingsEscape(title)}${required ? '<span aria-hidden="true">*</span>' : ""}</label>`;
   return `<div class="srow-set settings-input${complex ? " stack" : ""}${picker ? " settings-picker-field" : ""}" data-setting-id="${settingsEscape(key)}"><div class="txt">${label}${help}${info}</div><div class="settings-control-line">${control}${picker || scoped ? "" : reset}</div></div>`;
 }
+// Plain word identifiers such as "queue" or "on_failure" read as "Queue" and "On failure".
+// Anything with digits, dots or capitals (model IDs, paths) stays exactly as written.
+function settingsEnumLabel(value) {
+  if (typeof value !== "string" || !/^[a-z]+(?:[_-][a-z]+)*$/.test(value)) return String(value);
+  const words = value.replace(/[_-]/g, " ");
+  return words[0].toUpperCase() + words.slice(1);
+}
 function settingsFieldOptions(description, meta, schema) {
   if (meta.options && Array.isArray(description.options?.[meta.options])) return description.options[meta.options];
   if (["multiselect", "models", "tools"].includes(meta.control) && Array.isArray(schema.items?.enum))
     return schema.items.enum.map(value => ({ value, label: String(value) }));
-  if (Array.isArray(schema.enum)) return schema.enum.map((value) => ({ value, label: String(value) }));
+  if (Array.isArray(schema.enum)) return schema.enum.map((value) => ({ value, label: settingsEnumLabel(value) }));
   if (Object.hasOwn(schema, "const")) return [{ value: schema.const, label: String(schema.const), disabled: true }];
   return [];
 }
@@ -289,7 +296,7 @@ function settingsRenderSchemaValue(schema, value, context, path, id) {
   const control = meta.control;
   const type = Array.isArray(schema.type) ? schema.type.find((entry) => entry !== "null") : schema.type;
   let options = context.options || [];
-  if (!options.length && Array.isArray(schema.enum)) options = schema.enum.map((option) => ({ value: option, label: String(option) }));
+  if (!options.length && Array.isArray(schema.enum)) options = schema.enum.map((option) => ({ value: option, label: settingsEnumLabel(option) }));
   if (!options.length && Object.hasOwn(schema, "const")) options = [{ value: schema.const, label: String(schema.const), disabled: true }];
   if (!options.length && type === "array" && Array.isArray(schema.items?.enum))
     options = schema.items.enum.map((value) => ({ value, label: String(value) }));
