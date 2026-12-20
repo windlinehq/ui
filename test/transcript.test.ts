@@ -520,6 +520,48 @@ test("discovers the same workspace paths for the file list and the preview", () 
   expect(nested).not.toContain("<button");
 });
 
+test("serves stable and streamed Markdown helpers on the chat browser global", async () => {
+  const scripts = await assets();
+  const url = [...scripts.keys()].find((path) => path.startsWith("/ui.") && path.endsWith(".js"));
+  expect(url).toBeDefined();
+  const source = await scripts.get(url!)!(new Request("http://localhost" + url)).text();
+  const registration = source.indexOf("window.Transcript=");
+  expect(registration).toBeGreaterThan(-1);
+  const rendererEnd = source.indexOf("})();", registration);
+  expect(rendererEnd).toBeGreaterThan(registration);
+  const renderer = source.slice(0, rendererEnd + "})();".length);
+  const browser = createContext({});
+  runInContext("window = globalThis", browser);
+  runInContext(renderer, browser);
+
+  const renderChatMarkdown = (transcript: typeof browser.Transcript) => {
+    const stable = transcript.markdownStable("## Saved reply\n\nSee [[src/main.ts:8]].");
+    const first = transcript.markdownStream("## Live reply\n\nFirst paragraph.\n\n**typing");
+    const streamed = transcript.markdownStream(
+      "## Live reply\n\nFirst paragraph.\n\n**typing continues**",
+      first,
+    );
+    return { stable, first, streamed };
+  };
+
+  const rendered = renderChatMarkdown(browser.Transcript);
+  expect(rendered.stable).toContain(">Saved reply</h2>");
+  expect(rendered.stable).toContain('data-open-file="src/main.ts" data-line="8"');
+  expect(rendered.streamed.stableHtml).toContain(">First paragraph.</p>");
+  expect(rendered.streamed.stableHtml).toBe(rendered.first.stableHtml);
+  expect(rendered.streamed.tailHtml).toContain("<strong>typing continues</strong>");
+
+  const withoutRegistration = renderer.replace(
+    /,markdownStable:[\w$]+,markdownStream:[\w$]+(?=};if\(typeof window)/,
+    "",
+  );
+  expect(withoutRegistration).not.toBe(renderer);
+  const legacyBrowser = createContext({});
+  runInContext("window = globalThis", legacyBrowser);
+  runInContext(withoutRegistration, legacyBrowser);
+  expect(() => renderChatMarkdown(legacyBrowser.Transcript)).toThrow();
+});
+
 test("highlights multiline source and balances Prism tokens at each file line", async () => {
   const scripts = await assets();
   const context = createContext({});
