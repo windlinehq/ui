@@ -1,4 +1,11 @@
-import { agentPermissions, configPermissions, inferencePermissions, type PluginRunInvocation } from "@windline/sdk";
+import {
+  agentPermissions,
+  configPermissions,
+  inferencePermissions,
+  type CliDocSpec,
+  type PluginCliHost,
+  type PluginRunInvocation,
+} from "@windline/sdk";
 
 const usage = `windline plugin ui setup <user-id> <inference-provider> [--native-tools] [--settings] [--context-settings] [--project-settings] [--browse] [--files]
 
@@ -10,23 +17,136 @@ Grant local project and chat access to an existing Core account.
 --browse        List folder names under project roots or the server home.
 --files         Preview supported files readable by the server account across the host.`;
 
+const validFlags = [
+  "--native-tools",
+  "--settings",
+  "--context-settings",
+  "--project-settings",
+  "--browse",
+  "--files",
+] as const;
+
+export const uiCliDoc: CliDocSpec = {
+  title: "Windline UI",
+  command: "windline plugin ui",
+  sections: [
+    {
+      title: "Access",
+      commands: [
+        {
+          name: "setup",
+          hint: "Grant local project and chat access to an existing Core user",
+          args: "<user-id> <inference-provider> [options]",
+          flags: [
+            { flag: "--native-tools", hint: "Allow native provider tools (requires config opt-ins)" },
+            { flag: "--settings", hint: "Manage shared Agent and selected provider configuration" },
+            { flag: "--context-settings", hint: "Manage Windline Context instructions and budgets" },
+            { flag: "--project-settings", hint: "Manage contextual project settings for installed plugins" },
+            { flag: "--browse", hint: "List folder names under project roots or server home" },
+            { flag: "--files", hint: "Preview readable host files through the UI" },
+          ],
+          tip: "Try windline plugin ui setup alice windline-claudecode --browse",
+        },
+      ],
+    },
+  ],
+};
+
+function out(cli: PluginCliHost | undefined, line: string): void {
+  if (cli) cli.io.out(line);
+  else console.log(line);
+}
+
+function err(cli: PluginCliHost | undefined, line: string): void {
+  if (cli) cli.io.err(line);
+  else console.error(line);
+}
+
 // Core invokes this entry point with the operator's token. Never expose it via HTTP.
-export async function setup({ args, context, token }: PluginRunInvocation): Promise<number> {
-  if (!args.length || args[0] === "--help") {
-    console.log(usage);
+export async function setup({ args: inputArgs, context, token, cli }: PluginRunInvocation): Promise<number> {
+  const topic = cli
+    ? cli.parseHelpTopic(inputArgs, uiCliDoc)
+    : inputArgs[0] === "help"
+      ? inputArgs.slice(1)
+      : inputArgs.length === 1 && (inputArgs[0] === "--help" || inputArgs[0] === "-h")
+        ? []
+        : inputArgs.length === 2 && inputArgs[0] === "setup" && (inputArgs[1] === "--help" || inputArgs[1] === "-h")
+          ? ["setup"]
+          : undefined;
+
+  if (topic) {
+    if (!topic.length && !cli?.interactive) {
+      out(cli, usage);
+      return 0;
+    }
+    if (cli) {
+      const rendered = cli.renderHelp(uiCliDoc, topic);
+      if (rendered) {
+        out(cli, rendered);
+        return 0;
+      }
+      err(cli, cli.ui.pc.red("Unknown help topic. Try windline plugin ui --help."));
+      return 2;
+    }
+    out(cli, usage);
     return 0;
   }
-  const [command, user, provider, ...flags] = args;
-  if (command !== "setup" || !user || !provider ||
-      flags.some((flag) => !["--native-tools", "--settings", "--context-settings", "--project-settings", "--browse", "--files"].includes(flag))) {
-    console.error(usage);
-    return 2;
+
+  let args = [...inputArgs];
+  if (!args.length && !cli?.interactive) {
+    out(cli, usage);
+    return 0;
   }
+
   const { permissions: p, scopes } = context;
   const issuer = "localauth-issuer";
   const principal = "plugin:windline-agent";
   const bound = p.resolvePrincipal(principal);
   const service = bound ?? "windline-agent-service";
+
+  try {
+    if (cli?.interactive) {
+      if (!args.length) {
+        const picked = await cli.browseMenu(uiCliDoc);
+        if (!picked) return 0;
+        args = picked;
+      }
+      if (args[0] === "setup" && args.length < 3 && !args.slice(1).some((item) => item.startsWith("-"))) {
+        const users = p.listUsers()
+          .map((item) => item.id)
+          .filter((id) => !["root", issuer, service].includes(id));
+        const userId = args[1] ?? (users.length
+          ? await cli.prompts.select("Core user", users.map((id) => ({ value: id })), true)
+          : (() => { throw new Error("No eligible Core users found. Create one with windline user create <id> first."); })());
+        const providers = scopes.providers("inference@1");
+        const provider = args[2] ?? (providers.length
+          ? await cli.prompts.select("Inference provider", providers.map((id) => ({ value: id })), true)
+          : (() => { throw new Error("No inference providers are started. Check windline plugin list."); })());
+        const chosenFlags = await cli.prompts.multiselect("Optional capabilities", [
+          { value: "--native-tools", label: "--native-tools", hint: "Allow native provider tools" },
+          { value: "--settings", label: "--settings", hint: "Manage Agent and provider settings" },
+          { value: "--context-settings", label: "--context-settings", hint: "Manage Context instructions and budgets" },
+          { value: "--project-settings", label: "--project-settings", hint: "Manage contextual project settings" },
+          { value: "--browse", label: "--browse", hint: "Browse folder names under project roots" },
+          { value: "--files", label: "--files", hint: "Preview readable host files" },
+        ]);
+        args = ["setup", userId, provider, ...chosenFlags];
+      }
+    }
+  } catch (error) {
+    if (cli?.isCancelled(error)) return cli.printError(error);
+    throw error;
+  }
+
+  const [command, user, provider, ...flags] = args;
+  if (command !== "setup" || !user || !provider ||
+      flags.some((flag) => !(validFlags as readonly string[]).includes(flag))) {
+    if (cli?.interactive) {
+      return cli.printUsageError("Check the arguments for setup.", uiCliDoc, command === "setup" ? ["setup"] : []);
+    }
+    err(cli, usage);
+    return 2;
+  }
   if (!scopes.providers("auth@1").includes("localauth") || p.resolvePrincipal("plugin:localauth") !== issuer)
     throw new Error("Run windline plugin localauth setup first.");
   if (!scopes.providers("agent@1").includes("windline-agent") || !scopes.providers("inference@1").includes(provider))
@@ -94,12 +214,16 @@ export async function setup({ args, context, token }: PluginRunInvocation): Prom
         throw new Error(`Review the deny rules for ${JSON.stringify(userId)} and ${permission}.`);
     }
   }
-  console.log(`Configured access for ${JSON.stringify(user)} with ${provider}.`);
+  const doneLine = `Configured access for ${JSON.stringify(user)} with ${provider}.`;
+  out(cli, cli?.ui.color ? cli.ui.pc.green(cli.terminalLine(doneLine)) : doneLine);
   if (provider === "windline-codex") {
-    if (!flags.includes("--native-tools")) console.log("Codex requires --native-tools for chat.");
-    console.log("Codex also requires these operator config values before restarting Windline.");
-    console.log("windline config set windline-agent allowUnmediatedNativeTools true");
-    console.log("windline config set windline-codex allowNativeTools true");
+    if (!flags.includes("--native-tools")) {
+      const warn = "Codex requires --native-tools for chat.";
+      out(cli, cli?.ui.color ? cli.ui.pc.yellow(warn) : warn);
+    }
+    out(cli, "Codex also requires these operator config values before restarting Windline.");
+    out(cli, cli?.ui.color ? cli.ui.pc.cyan("windline config set windline-agent allowUnmediatedNativeTools true") : "windline config set windline-agent allowUnmediatedNativeTools true");
+    out(cli, cli?.ui.color ? cli.ui.pc.cyan("windline config set windline-codex allowNativeTools true") : "windline config set windline-codex allowNativeTools true");
   }
   return 0;
 }
