@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readPreview } from "../src/files";
 
-test.skipIf(process.platform !== "linux")(
+test.skipIf(process.platform !== "linux" && process.platform !== "win32")(
   "preview resolves relative and absolute paths and retains file checks",
   async () => {
     const home = await mkdtemp(join(tmpdir(), "ui-files-"));
@@ -14,7 +14,7 @@ test.skipIf(process.platform !== "linux")(
       await writeFile(join(work, "hello"), "some text");
       await writeFile(join(work, "binary"), "\0");
       await writeFile(join(home, "private"), "hidden");
-      await symlink(home, join(work, "out"));
+      await symlink(home, join(work, "out"), process.platform === "win32" ? "junction" : "dir");
       await link(join(home, "private"), join(work, "alias"));
       expect(await readPreview(work, "hello")).toEqual({ text: "some text" });
       await writeFile(join(work, "invalid.png"), Buffer.from([0, 1, 2]));
@@ -39,7 +39,7 @@ test.skipIf(process.platform !== "linux")(
   },
 );
 
-test.skipIf(process.platform !== "linux")("workspace images use only matching image types", async () => {
+test.skipIf(process.platform !== "linux" && process.platform !== "win32")("workspace images use only matching image types", async () => {
   const work = await mkdtemp(join(tmpdir(), "ui-images-"));
   try {
     for (const [name, type, signature] of [
@@ -57,5 +57,11 @@ test.skipIf(process.platform !== "linux")("workspace images use only matching im
     expect(await readPreview(work, "notes.txt")).toEqual({ text: "<svg></svg>" });
   } finally {
     await rm(work, { recursive: true, force: true });
+  }
+});
+
+test.skipIf(process.platform !== "win32")("Windows previews reject device paths, shares and alternate streams", async () => {
+  for (const path of ["C:\\NUL.txt", "\\\\server\\share\\file", "\\\\.\\pipe\\test", "notes.md:stream"]) {
+    await expect(readPreview(tmpdir(), path)).rejects.toThrow("Unsupported path");
   }
 });
