@@ -6,17 +6,17 @@ The model picker, settings and sign-in chooser use plugin icons from Core. Decla
 
 ## Install from source
 
-Use Bun, Git, and an initialized Windline home. Keep sibling checkouts named `core`, `agent`, and `ui`. The SDK dependency uses the published `@windline/sdk` package at version 0.5.1; use compatible Core and Agent checkouts for the running service and integration tests.
+Use Bun, Git, and an initialized Windline home. Windline installs `@windline/sdk` 0.5.1 from npm. You can keep the UI checkout anywhere outside the installed plugins folder.
 
-Development type checks and runtime imports use the published SDK package pinned above.
-
-From the UI checkout, with the service stopped, install a copy into the same home as Agent, your inference harness, and your identity provider:
+Stop the service and run this command from the UI checkout. Use the same Windline home as Agent, your inference harness, and your identity provider.
 
 ```sh
 windline plugin install --local . --copy
 ```
 
-For development or integration tests, first build the sibling Core SDK with `(cd ../core && bun install && bun run build:sdk)`. With Core at `df8d551` or later, run `windline plugin install --local . --symlink` and keep the checkout and its dependencies in place. The plugin builds its browser bundle at startup. [Enable hot reload](#frontend-hot-reload) to pick up frontend edits directly from the checkout.
+For development and integration tests, keep sibling checkouts named `core`, `agent`, and `ui`. Build Core's workspace SDK with `(cd ../core && bun install && bun run build:sdk)`, then run `bun install --frozen-lockfile --ignore-scripts` in the UI checkout.
+
+To work directly from the checkout, choose `windline plugin install --local . --symlink` in place of the copy command. Keep the checkout and its dependencies in place. The plugin builds its browser bundle at startup. [Enable hot reload](#frontend-hot-reload) to pick up frontend edits directly from the checkout.
 
 ### Frontend hot reload
 
