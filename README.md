@@ -8,11 +8,19 @@ The model picker, settings and sign-in chooser use plugin icons from Core. Decla
 
 Use Bun, Git, and an initialized Windline home. Windline installs `@windline/sdk` 0.5.1 from npm. You can keep the UI checkout anywhere outside the installed plugins folder.
 
-Stop the service and run this command from the UI checkout. Use the same Windline home as Agent, your inference harness, and your identity provider.
+Upgrade Core first. This UI subscribes to `core:PluginPostLoad`, which older
+versions of Core reject. Run the command below from the UI checkout using
+the same Windline home as Agent, your inference harness and your identity
+provider. A running runtime starts the UI as part of installation.
 
 ```sh
 windline plugin install --local . --copy
 ```
+
+Open tabs refresh their model and settings choices when providers change.
+The sign-in page also picks up new sign-in methods. For example, if you
+install LocalAuth after opening the UI, its form appears without a page
+reload.
 
 For development and integration tests, keep sibling checkouts named `core`, `agent`, and `ui`. Build Core's workspace SDK with `(cd ../core && bun install && bun run build:sdk)`, then run `bun install --frozen-lockfile --ignore-scripts` in the UI checkout.
 
@@ -24,7 +32,7 @@ Hot reload is off by default and affects every open browser connected to that in
 
 - Saves to bundled CSS under `web/` update open tabs in place. Changes to the active theme’s `theme.css` or `theme.json` also apply in place. During development, checkout themes take priority over installed themes with the same ID. Installed-only themes remain available and the watcher never overwrites saved themes.
 - JavaScript and TypeScript edits that change the browser bundle reload the page. The UI plugin and running turns stay alive. Sign-in and text drafts survive. Reload waits for pending sends, draft attachments and staged settings changes to clear. Other temporary page state can reset.
-- Failed rebuilds leave the last successful build in place. Check the runtime logs for details and save again after fixing the error. Server changes under `src/` still require a restart.
+- Failed rebuilds leave the last successful build in place. Check the runtime logs for details and save again after fixing the error. For server changes under `src/`, run `windline plugin reload ui`. This restarts the UI listener and can interrupt connected tabs. Restart Windline after changing third-party dependencies.
 
 Set `hotReload` to `false` and restart to disable the watcher.
 
