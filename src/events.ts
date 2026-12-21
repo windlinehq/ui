@@ -4,7 +4,7 @@ const encoder = new TextEncoder();
 const PING = encoder.encode('data: {"type":"ping"}\n\n');
 const READY = encoder.encode('data: {"type":"ready"}\n\n');
 
-type Client = { user: string; sendRaw: (frame: Uint8Array) => void; close: () => void };
+type Client = { user?: string; sendRaw: (frame: Uint8Array) => void; close: () => void };
 type Stream = {
   user: string;
   sessionId: string;
@@ -19,12 +19,20 @@ type Stream = {
 export class Events {
   private clients = new Set<Client>();
   private clientsByUser = new Map<string, Set<Client>>();
+  private providerClients = new Set<Client>();
   private active = new Map<string, Stream>();
   private timer = setInterval(() => this.sendFrame(PING), 15_000);
 
   connect(user: string, authorized: () => boolean, signal: AbortSignal) {
-    const clients = this.clients;
-    const clientsByUser = this.clientsByUser;
+    return this.connectClient(this.clients, user, authorized, signal);
+  }
+
+  connectProviders(signal: AbortSignal) {
+    return this.connectClient(this.providerClients, undefined, () => true, signal);
+  }
+
+  private connectClient(clients: Set<Client>, user: string | undefined, authorized: () => boolean, signal: AbortSignal) {
+    const thisEvents = this;
     let client: Client;
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -32,10 +40,12 @@ export class Events {
           user,
           close() {
             if (!clients.delete(client)) return;
-            const group = clientsByUser.get(user);
-            if (group) {
-              group.delete(client);
-              if (group.size === 0) clientsByUser.delete(user);
+            if (user) {
+              const group = thisEvents.clientsByUser.get(user);
+              if (group) {
+                group.delete(client);
+                if (group.size === 0) thisEvents.clientsByUser.delete(user);
+              }
             }
             signal.removeEventListener("abort", client.close);
             try {
@@ -54,12 +64,14 @@ export class Events {
           },
         };
         clients.add(client);
-        let group = clientsByUser.get(user);
-        if (!group) {
-          group = new Set();
-          clientsByUser.set(user, group);
+        if (user) {
+          let group = thisEvents.clientsByUser.get(user);
+          if (!group) {
+            group = new Set();
+            thisEvents.clientsByUser.set(user, group);
+          }
+          group.add(client);
         }
-        group.add(client);
         signal.addEventListener("abort", client.close, { once: true });
         client.sendRaw(READY);
       },
@@ -79,8 +91,9 @@ export class Events {
       for (const c of group) c.sendRaw(frame);
       return;
     }
-    if (this.clients.size === 0) return;
+    if (this.clients.size === 0 && this.providerClients.size === 0) return;
     for (const c of this.clients) c.sendRaw(frame);
+    for (const c of this.providerClients) c.sendRaw(frame);
   }
 
   send(value: unknown, user?: string) {
@@ -94,6 +107,12 @@ export class Events {
     if (this.clients.size === 0) return;
     const frame = encoder.encode("data: " + JSON.stringify(value) + "\n\n");
     for (const c of this.clients) c.sendRaw(frame);
+  }
+
+  private sendProviderChange() {
+    if (this.providerClients.size === 0) return;
+    const frame = encoder.encode('data: {"type":"providers"}\n\n');
+    for (const c of this.providerClients) c.sendRaw(frame);
   }
 
   snapshot(user: string, runId?: string) {
@@ -154,7 +173,12 @@ export class Events {
 
   hook({ envelope, cancelled, runError }: EventEnd) {
     if (cancelled || runError) return;
-    if (envelope.scope === "core") return this.send({ type: "sync" });
+    if (envelope.scope === "core") {
+      this.send({ type: "sync" });
+      if (envelope.event === "PluginPostLoad" || envelope.event === "PluginUnloaded" || envelope.event === "PluginKIA")
+        this.sendProviderChange();
+      return;
+    }
     const { sessionId, ownerUserId, runId, kind, outcome } = envelope.data as {
       sessionId?: string;
       ownerUserId: string;
@@ -189,6 +213,7 @@ export class Events {
   close() {
     clearInterval(this.timer);
     for (const c of this.clients) c.close();
+    for (const c of this.providerClients) c.close();
     this.clientsByUser.clear();
     this.active.clear();
   }

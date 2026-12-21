@@ -333,16 +333,16 @@ function sessionError(id, error) {
 let syncTimer;
 const invalidated = new Set();
 function synchronize() {
-  Settings.changed();
   handleEvent({ type: "sync" });
 }
 function handleEvent(event) {
   const id = event.sessionId;
   if (event.type === "ping") return;
+  if (event.type === "sync") Settings.changed();
   if (id && event.notice) ChatNotifications.show(id, event.notice);
   if (event.type === "config") {
     Settings.changed(event.plugin);
-    handleEvent({ type: "sync" });
+    handleEvent({ type: "workspace" });
     return;
   }
   if (event.type === "delta") {

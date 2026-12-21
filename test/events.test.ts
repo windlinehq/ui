@@ -42,6 +42,33 @@ test("synchronous finish cannot leave a replayable active run", async () => {
   }
 });
 
+test("post-load and removal invalidate signed-in catalogs and signed-out provider choices", async () => {
+  const hub = new Events();
+  try {
+    const signal = new AbortController().signal;
+    const signedIn = hub.connect("alice", () => true, signal).body!.getReader();
+    const signedOut = hub.connectProviders(signal).body!.getReader();
+    const read = async (reader: ReadableStreamDefaultReader<Uint8Array>) =>
+      JSON.parse(new TextDecoder().decode((await reader.read()).value).slice(6));
+    expect(await read(signedIn)).toEqual({ type: "ready" });
+    expect(await read(signedOut)).toEqual({ type: "ready" });
+
+    const emit = (event: string) => hub.hook({
+      cancelled: false,
+      cancels: [],
+      envelope: { scope: "core", emitter: "core", event, data: {} },
+    });
+    emit("PluginPostLoad");
+    expect(await read(signedIn)).toEqual({ type: "sync" });
+    expect(await read(signedOut)).toEqual({ type: "providers" });
+    emit("PluginUnloaded");
+    expect(await read(signedIn)).toEqual({ type: "sync" });
+    expect(await read(signedOut)).toEqual({ type: "providers" });
+  } finally {
+    hub.close();
+  }
+});
+
 test("only the owner gets status notices, without message text or duplicate tool notices", async () => {
   const hub = new Events();
   try {

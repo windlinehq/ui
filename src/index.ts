@@ -54,7 +54,7 @@ async function start(ctx: PluginContext) {
       return asset && req.method === "GET" ? asset(req) : error("Not found.", 404);
     }
     const op = url.pathname.slice(5);
-    const callback = ["auth/callback", "auth/session", "auth/providers"].includes(op) && req.method === "GET";
+    const callback = ["auth/callback", "auth/session", "auth/providers", "auth/events"].includes(op) && req.method === "GET";
     if (
       !callback &&
       (req.method !== "POST" ||
@@ -62,6 +62,7 @@ async function start(ctx: PluginContext) {
         req.headers.get("content-type")?.split(";")[0] !== "application/json")
     )
       return error("Invalid request origin or format.", 403);
+    if (op === "auth/events" && req.method === "GET") return events.connectProviders(req.signal);
     if (op.startsWith("auth/")) return auth.handle(req);
     const identity = auth.verify(req);
     if (!identity || req.headers.get("x-windline-user") !== encodeURIComponent(identity.userId))

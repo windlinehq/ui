@@ -22,6 +22,8 @@ const WindlineAuth = (() => {
   let focusNext = null;
   let initialized = false;
   let initPromise = null;
+  let providerChannel = null;
+  let providerGeneration = 0;
 
   const ICON = (name, cls = "") => `<svg class="icon${cls ? ` ${cls}` : ""}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
   const wl = () => window.wl;
@@ -73,6 +75,7 @@ const WindlineAuth = (() => {
           if (response.ok && Array.isArray(data.providers)) providers = data.providers.filter((entry) =>
             entry && typeof entry.name === "string" && typeof entry.label === "string" && typeof entry.flow === "string");
         } catch { providers = []; }
+        watchProviders();
       }
       initialized = true;
       return auth.userId;
@@ -82,6 +85,43 @@ const WindlineAuth = (() => {
 
   function names() { return providers.map((provider) => provider.name); }
   function provider(name) { return providers.find((entry) => entry.name === name) || null; }
+
+  function stopProviderWatch() {
+    providerChannel?.close();
+    providerChannel = null;
+  }
+
+  async function refreshProviders() {
+    const mine = ++providerGeneration;
+    try {
+      const { response, data } = await request("/api/auth/providers");
+      if (!response.ok || mine !== providerGeneration) return;
+      const next = Array.isArray(data.providers) ? data.providers.filter((entry) =>
+        entry && typeof entry.name === "string" && typeof entry.label === "string" && typeof entry.flow === "string") : [];
+      const brands = Array.isArray(data.plugins) ? await preparePluginBrands(data.plugins) : null;
+      if (mine !== providerGeneration) return;
+      if (brands) installPluginBrands(brands);
+      const changed = JSON.stringify(providers) !== JSON.stringify(next);
+      providers = next;
+      if (!changed || !initialized || auth.signedIn) return;
+      const redirect = sync(at.provider, at.query);
+      if (redirect) wl()?.go(redirect);
+      else paint();
+    } catch { /* Keep the current choices until the provider endpoint is available. */ }
+  }
+
+  function watchProviders() {
+    if (providerChannel) return;
+    providerChannel = new EventSource("/api/auth/events");
+    providerChannel.onmessage = (message) => {
+      try {
+        const event = JSON.parse(message.data);
+        if (event.type === "ready" || event.type === "providers") void refreshProviders();
+      } catch { /* Ignore malformed event data and let EventSource reconnect if needed. */ }
+    };
+  }
+
+  window.addEventListener("pagehide", stopProviderWatch, { once: true });
 
   function sync(providerName, query) {
     const previous = at;
@@ -97,7 +137,7 @@ const WindlineAuth = (() => {
       clearTimeout(pollTimer);
       if (previous.provider && !at.provider) attempt = null;
     }
-    if (at.provider && !names().includes(at.provider)) return names().length ? `#/signin${qs()}` : null;
+    if (at.provider && !names().includes(at.provider)) return `#/signin${qs()}`;
     if (!at.provider && names().length === 1) return `#/signin/${encodeURIComponent(names()[0])}${qs()}`;
     if (at.provider && (changed || ((!attempt || attempt.provider !== at.provider) && auth.phase !== "loading"))) begin(at.provider,params().get("resume"));
     if (!at.provider) attempt = null;
@@ -346,6 +386,7 @@ const WindlineAuth = (() => {
       if (data.status === "authenticated") {
         auth.userId = data.userId || "";
         auth.signedIn = true;
+        stopProviderWatch();
         try { localStorage.setItem(LAST_KEY, current.provider); } catch { /* optional chooser hint */ }
         reloadTo(data.returnTo || auth.returnTo || "#/new");
         return;
@@ -397,6 +438,7 @@ const WindlineAuth = (() => {
       if (data.status === "authenticated") {
         auth.userId = data.userId || "";
         auth.signedIn = true;
+        stopProviderWatch();
         reloadTo(data.returnTo || auth.returnTo || "#/new");
         return;
       }
