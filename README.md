@@ -6,23 +6,17 @@ The model picker, settings and sign-in chooser use plugin icons from Core. Decla
 
 ## Install from source
 
-Use Bun, Git, and an initialized Windline home. Keep sibling checkouts named `core`, `agent`, and `ui`. The SDK dependency links to `../core/packages/sdk`; use compatible Core and Agent checkouts for the running service and integration tests.
+Use Bun, Git, and an initialized Windline home. Keep sibling checkouts named `core`, `agent`, and `ui`. The SDK dependency uses the published `@windline/sdk` package at version 0.5.1; use compatible Core and Agent checkouts for the running service and integration tests.
 
-Development type checks and runtime imports both use the linked SDK package.
+Development type checks and runtime imports use the published SDK package pinned above.
 
-From the UI checkout, with the service stopped, install a fresh copy into the same home as Agent, your inference harness, and your identity provider.
+From the UI checkout, with the service stopped, install a copy into the same home as Agent, your inference harness, and your identity provider:
 
 ```sh
-export WINDLINE_HOME="${WINDLINE_HOME:-$HOME/.windline}"
-(cd ../core && bun install && bun run build:sdk)
-bun install --frozen-lockfile --ignore-scripts
-plugin="$WINDLINE_HOME/plugins/windline-ui"
-mkdir "$plugin" &&
-  cp -R windline.json src web themes "$plugin/" &&
-  ln -s "$PWD/node_modules" "$plugin/node_modules"
+windline plugin install --local . --copy
 ```
 
-Keep the checkout and its dependencies in place. With Core at `df8d551` or later you can also run `windline plugin install --local . --symlink` instead of copying the plugin. The plugin builds its browser bundle at startup. For development, use a symlink and [enable hot reload](#frontend-hot-reload) to pick up frontend edits directly from the checkout.
+For development or integration tests, first build the sibling Core SDK with `(cd ../core && bun install && bun run build:sdk)`. With Core at `df8d551` or later, run `windline plugin install --local . --symlink` and keep the checkout and its dependencies in place. The plugin builds its browser bundle at startup. [Enable hot reload](#frontend-hot-reload) to pick up frontend edits directly from the checkout.
 
 ### Frontend hot reload
 

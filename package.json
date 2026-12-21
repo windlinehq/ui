@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@windline/sdk": "link:../core/packages/sdk",
+    "@windline/sdk": "0.5.1",
     "katex": "^0.19.1",
     "prismjs": "^1.30.0",
     "zod": "^4.3.6"
