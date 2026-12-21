@@ -145,7 +145,7 @@ The project folder is the starting directory for relative paths. Absolute paths 
 
 When upgrading, remove `fileRoots` and `restrictFilesToWorkspace` from the UI configuration and `allowedWorkspaceRoots` from Agent. Review existing preview grants before restarting.
 
-On Linux with procfs, the viewer accepts regular files up to 1 MiB (UTF-8 text or PNG, JPEG, GIF, WebP and SVG images). The server checks the resolved path and the opened descriptor. Disk access is independent of the model’s tool permissions. The viewer shows transcript diffs even when disk reads are disabled. Disk contents reflect the current checkout, which can differ from the historical diff.
+On Windows local drives and Linux with procfs, the viewer accepts regular files up to 1 MiB (UTF-8 text or PNG, JPEG, GIF, WebP and SVG images). The server checks the resolved path and the opened descriptor. Disk access is independent of the model’s tool permissions. The viewer shows transcript diffs even when disk reads are disabled. Disk contents reflect the current checkout, which can differ from the historical diff.
 
 Click a workspace link in a reply to preview the file. Links such as `src/auth.ts:37` jump to the specified line. Web links open a preview card with the host and full URL. Choose **Open in browser** to visit the site. Remote images are treated as web links.
 
