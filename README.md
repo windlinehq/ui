@@ -6,7 +6,7 @@ The model picker, settings and sign-in chooser use plugin icons from Core. Decla
 
 ## Install from source
 
-Use Bun, Git, and an initialized Windline home. Windline installs `@windline/sdk` 0.5.1 from npm. You can keep the UI checkout anywhere outside the installed plugins folder.
+Use Bun, Git, and an initialized Windline home. Windline installs `@windline/sdk` 0.6.0 from npm. You can keep the UI checkout anywhere outside the installed plugins folder.
 
 Upgrade Core first. This UI subscribes to `core:PluginPostLoad`, which older
 versions of Core reject. Run the command below from the UI checkout using
