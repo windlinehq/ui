@@ -77,7 +77,7 @@ windline config validate
 windline runtime start
 ```
 
-Open [Windline](http://127.0.0.1:7418/), sign in and add a project. The composer indicates missing run permissions or configuration before sending. Select the model name to turn the composer into a model picker. Changes take effect as you choose them. Press Escape or close the picker to return to your draft and attachments. Reasoning levels and Fast mode appear when supported. Starred models are saved in this browser for your account and appear first the next time you open the picker.
+Open [Windline](http://127.0.0.1:7418/), sign in and add a project. The composer indicates missing run permissions or configuration before sending. Select the model name to turn the composer into a model picker. Changes take effect as you choose them. Press Escape or close the picker to return to your draft and attachments. Reasoning levels and Fast mode appear when supported. Starred models are saved in this browser for your account and appear first the next time you open the picker. In large catalogues, the model list groups models under provider and family tabs (and splits compound names such as Fusion into their lead model), filters them as you type across every provider, and loads rows in batches as you scroll.
 
 ### Approval behavior
 
