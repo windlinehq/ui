@@ -61,6 +61,9 @@ function catalog(models) {
       MODEL_MAP.set(id, new Map());
     }
     const h = harness(id);
+    const metadataKeys = [info.metadata?.familyLabel, info.metadata?.familyUid, info.metadata?.familySlug,
+      ...(Array.isArray(info.metadata?.aliases) ? info.metadata.aliases : [])]
+      .filter(value => typeof value === "string");
     const m = {
       ...info,
       name: info.label,
@@ -68,7 +71,7 @@ function catalog(models) {
       fast: info.supportsFast,
       efforts: (info.efforts || []).map(titleCase),
       ctx: info.contextWindow ? tokens(info.contextWindow) : "",
-      _search: [info.id, info.label, id, h.name].join(" ").toLowerCase(),
+      _search: [info.id, info.label, id, h.name, ...metadataKeys].join(" ").toLowerCase(),
     };
     h.models.push(m);
     MODEL_MAP.get(id).set(m.id, m);
