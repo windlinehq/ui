@@ -38,21 +38,23 @@ Set `hotReload` to `false` and restart to disable the watcher.
 
 ### Local chat with Codex
 
-Install [Agent](https://github.com/windlinehq/agent), [Codex](https://github.com/windlinehq/codex) and [localauth](https://github.com/windlinehq/localauth) in the same Windline home. Stop the regular runtime during setup because plugin commands also start the UI listener. Use the same Core checkout throughout. If needed, substitute `bun ../core/bin/windline.ts` for `windline`.
+Install [Agent](https://github.com/windlinehq/agent), [Codex](https://github.com/windlinehq/codex) and [localauth](https://github.com/windlinehq/localauth) in the same Windline home.
 
 For a new installation, initialize localauth and create a Core user. Skip these steps if the user can already sign in.
 
 ```sh
 windline plugin localauth setup
-windline user create asher
+windline user create local-user
 ```
 
-Find your Core user ID in the sidebar account menu or run `windline user list` in the same Windline home. Use `windline user info asher` to check the login attachments for an ID. The ID may differ from your sign-in name.
+Find your Core user ID in the sidebar account menu or run `windline user list` in the same Windline home. Use `windline user info local-user` to check the login attachments for that ID. The ID may differ from your sign-in name.
 
-For a trusted local operator, replace `asher` below with that ID. Codex requires native tools. Some actions can run without an Agent prompt. Keep the default read-only Codex sandbox unless you need writes.
+Run `windline plugin ui setup` in a terminal to choose the Core user, inference provider and optional capabilities. Select `--native-tools` for Codex. Review the permissions for the user, local sign-in issuer and Agent service account before confirming. **No** is the default. Choose No or press Ctrl+C to cancel.
+
+Supply both the Core user ID and inference provider to apply the selected grants without prompts. Replace `local-user` with your Core user ID. Codex requires native tools and the two operator configuration switches below. Some actions can run without an Agent prompt. Keep the default read-only Codex sandbox unless you need writes.
 
 ```sh
-windline plugin ui setup asher windline-codex --native-tools --settings --browse
+windline plugin ui setup local-user windline-codex --native-tools --settings --browse
 windline config set windline-agent allowUnmediatedNativeTools true
 windline config set windline-codex allowNativeTools true
 ```
@@ -70,7 +72,7 @@ In Settings, open a plugin and choose a project from **Applying settings for**. 
 
 Saved settings apply to future runs. A model chosen explicitly for a session or in **Edit project** takes precedence over the Agent default.
 
-For a new sign-in, run `windline plugin localauth user attach asher alice` and enter a password at the hidden prompts. This links the username `alice` to Core user `asher`. Check `windline plugin codex status` and use `windline plugin codex login` if needed. The plugin has its own Codex home.
+For a new sign-in, run `windline plugin localauth user attach local-user` and enter a username and password at the prompts. Check `windline plugin codex status` and use `windline plugin codex login` if needed. The plugin has its own Codex home.
 
 ```sh
 windline config validate

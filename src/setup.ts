@@ -17,13 +17,13 @@ Grant local project and chat access to an existing Core account.
 --browse        List folder names under project roots or the server home.
 --files         Preview supported files readable by the server account across the host.`;
 
-const validFlags = [
-  "--native-tools",
-  "--settings",
-  "--context-settings",
-  "--project-settings",
-  "--browse",
-  "--files",
+const capabilities = [
+  { value: "--native-tools", hint: "Allow native provider tools, which can bypass Agent approval. Requires config opt-ins." },
+  { value: "--settings", hint: "Edit shared Agent and provider settings for all users." },
+  { value: "--context-settings", hint: "Edit shared Context instructions and budgets." },
+  { value: "--project-settings", hint: "Read and override settings per project for installed plugins." },
+  { value: "--browse", hint: "List folder names under project roots or the server account’s home." },
+  { value: "--files", hint: "Preview supported files anywhere the server account can read." },
 ] as const;
 
 export const uiCliDoc: CliDocSpec = {
@@ -37,14 +37,7 @@ export const uiCliDoc: CliDocSpec = {
           name: "setup",
           hint: "Grant local project and chat access to an existing Core user",
           args: "<user-id> <inference-provider> [options]",
-          flags: [
-            { flag: "--native-tools", hint: "Allow native provider tools (requires config opt-ins)" },
-            { flag: "--settings", hint: "Manage shared Agent and selected provider configuration" },
-            { flag: "--context-settings", hint: "Manage Windline Context instructions and budgets" },
-            { flag: "--project-settings", hint: "Manage contextual project settings for installed plugins" },
-            { flag: "--browse", hint: "List folder names under project roots or server home" },
-            { flag: "--files", hint: "Preview readable host files through the UI" },
-          ],
+          flags: capabilities.map(({ value, hint }) => ({ flag: value, hint })),
           tip: "Try windline plugin ui setup alice windline-claudecode --browse",
         },
       ],
@@ -98,82 +91,91 @@ export async function setup({ args: inputArgs, context, token, cli }: PluginRunI
     return 0;
   }
 
-  const { permissions: p, scopes } = context;
-  const issuer = "localauth-issuer";
-  const principal = "plugin:windline-agent";
-  const bound = p.resolvePrincipal(principal);
-  const service = bound ?? "windline-agent-service";
-
   try {
-    if (cli?.interactive) {
-      if (!args.length) {
-        const picked = await cli.browseMenu(uiCliDoc);
-        if (!picked) return 0;
-        args = picked;
-      }
-      if (args[0] === "setup" && args.length < 3 && !args.slice(1).some((item) => item.startsWith("-"))) {
-        const users = p.listUsers()
-          .map((item) => item.id)
-          .filter((id) => !["root", issuer, service].includes(id));
-        const userId = args[1] ?? (users.length
-          ? await cli.prompts.select("Core user", users.map((id) => ({ value: id })), true)
-          : (() => { throw new Error("No eligible Core users found. Create one with windline user create <id> first."); })());
-        const providers = scopes.providers("inference@1");
-        const provider = args[2] ?? (providers.length
-          ? await cli.prompts.select("Inference provider", providers.map((id) => ({ value: id })), true)
-          : (() => { throw new Error("No inference providers are started. Check windline plugin list."); })());
-        const chosenFlags = await cli.prompts.multiselect("Optional capabilities", [
-          { value: "--native-tools", label: "--native-tools", hint: "Allow native provider tools" },
-          { value: "--settings", label: "--settings", hint: "Manage Agent and provider settings" },
-          { value: "--context-settings", label: "--context-settings", hint: "Manage Context instructions and budgets" },
-          { value: "--project-settings", label: "--project-settings", hint: "Manage contextual project settings" },
-          { value: "--browse", label: "--browse", hint: "Browse folder names under project roots" },
-          { value: "--files", label: "--files", hint: "Preview readable host files" },
-        ]);
-        args = ["setup", userId, provider, ...chosenFlags];
-      }
+    if (cli?.interactive && !args.length) {
+      const picked = await cli.browseMenu(uiCliDoc);
+      if (!picked) return 0;
+      args = picked;
     }
+    return await configureAccess(args, context, token, cli);
   } catch (error) {
     if (cli?.isCancelled(error)) return cli.printError(error);
     throw error;
   }
+}
 
-  const [command, user, provider, ...flags] = args;
-  if (command !== "setup" || !user || !provider ||
-      flags.some((flag) => !(validFlags as readonly string[]).includes(flag))) {
+async function configureAccess(
+  args: string[],
+  context: PluginRunInvocation["context"],
+  token: PluginRunInvocation["token"],
+  cli: PluginCliHost | undefined,
+): Promise<number> {
+  const [command, suppliedUser, suppliedProvider, ...suppliedFlags] = args;
+  const guided = cli?.interactive && args.length < 3 && !suppliedUser?.startsWith("-") ? cli : undefined;
+  if (command !== "setup" || (!guided && (!suppliedUser || !suppliedProvider)) ||
+      suppliedFlags.some((flag) => !capabilities.some(({ value }) => value === flag))) {
     if (cli?.interactive) {
       return cli.printUsageError("Check the arguments for setup.", uiCliDoc, command === "setup" ? ["setup"] : []);
     }
     err(cli, usage);
     return 2;
   }
-  if (!scopes.providers("auth@1").includes("localauth") || p.resolvePrincipal("plugin:localauth") !== issuer)
+  const { permissions: p, scopes } = context;
+  const issuer = "localauth-issuer";
+  const principal = "plugin:windline-agent";
+  const bound = p.resolvePrincipal(principal);
+  const service = bound ?? "windline-agent-service";
+  if (!scopes.providers("auth@1").includes("localauth"))
+    throw new Error("Localauth is unavailable. Check windline plugin list. If missing, run windline plugin install https://github.com/windlinehq/localauth, then windline plugin localauth setup.");
+  if (p.resolvePrincipal("plugin:localauth") !== issuer)
     throw new Error("Run windline plugin localauth setup first.");
-  if (!scopes.providers("agent@1").includes("windline-agent") || !scopes.providers("inference@1").includes(provider))
-    throw new Error("Check the Agent and inference provider names with windline plugin list.");
-  if (!p.getUser(user) || ["root", issuer, service].includes(user))
-    throw new Error("Choose an existing, non-service Core user for local sign-in.");
+  if (!scopes.providers("agent@1").includes("windline-agent"))
+    throw new Error("Windline Agent is unavailable. Check windline plugin list.");
   if ((!bound && p.getUser(service)) || ["root", issuer].includes(service) || (bound && p.listAuthAttachments(bound).length))
     throw new Error("Configure a dedicated windline-agent service account first.");
 
-  const inference = [
-    inferencePermissions.modelsRead, inferencePermissions.run, inferencePermissions.providerRun(provider),
-    ...(flags.includes("--native-tools") ? [inferencePermissions.nativeToolsUse] : []),
-  ];
+  const reserved = ["root", issuer, service];
+  if (suppliedUser !== undefined && !p.getUser(suppliedUser))
+    throw new Error(`Core user ${JSON.stringify(suppliedUser)} was not found. Check windline user list or create a user with windline user create <id>.`);
+  if (reserved.includes(suppliedUser))
+    throw new Error("Choose a non-service Core user for local sign-in. Check windline user list.");
+  const users = guided && suppliedUser === undefined
+    ? p.listUsers().map(({ id }) => id).filter((id) => !reserved.includes(id))
+    : [];
+  if (guided && suppliedUser === undefined && !users.length)
+    throw new Error("No eligible Core users found. Create one with windline user create <id> first.");
+
+  const providers = scopes.providers("inference@1");
+  if (!providers.length)
+    throw new Error("No inference providers are started. Check windline plugin list.");
+  if (suppliedProvider !== undefined && !providers.includes(suppliedProvider))
+    throw new Error(`Inference provider ${JSON.stringify(suppliedProvider)} is unavailable. Check windline plugin list.`);
+  const user = guided && suppliedUser === undefined
+    ? await guided.prompts.select("Core user", users.map((id) => ({ value: id })), true)
+    : suppliedUser;
+  const provider = guided
+    ? await guided.prompts.select("Inference provider", providers.map((id) => ({ value: id })), true)
+    : suppliedProvider;
+  const flags = guided
+    ? await guided.prompts.multiselect("Optional capabilities", capabilities)
+    : suppliedFlags;
+
   const chat = [
     agentPermissions.projectsRead, agentPermissions.projectsWrite, agentPermissions.sessionsCreate,
-    ...inference,
+    inferencePermissions.modelsRead, inferencePermissions.run, inferencePermissions.providerRun(provider),
+    ...(flags.includes("--native-tools") ? [inferencePermissions.nativeToolsUse] : []),
   ];
   const account = [
     ...chat,
     ...(flags.includes("--browse") ? ["ui.projects.browse"] : []),
     ...(flags.includes("--files") ? ["ui.files.read"] : []),
   ];
+  let projectPlugins: string[] = [];
   if (flags.includes("--project-settings")) {
     const installed = new Set(await context.config.list(token));
-    const projectSettings = ["windline-agent", "windline-files", "windline-shell", "windline-context"]
-      .filter(name => installed.has(name))
-      .flatMap(name => [configPermissions.read(name), configPermissions.override(name)]);
+    projectPlugins = ["windline-agent", "windline-files", "windline-shell", "windline-context"]
+      .filter(name => installed.has(name));
+    const projectSettings = projectPlugins.flatMap(name => [configPermissions.read(name), configPermissions.override(name)]);
     chat.push(...projectSettings);
     account.push(...projectSettings);
   }
@@ -188,17 +190,63 @@ export async function setup({ args: inputArgs, context, token, cli }: PluginRunI
 
   const grants = [[service, chat], [issuer, account], [user, account]] as const;
   // Check all explicit denials before creating the service or adding any grants.
-  for (const [userId, permissions] of grants) {
-    if (!bound && userId === service) continue;
-    const denied = [
-      ...p.getUserPermissions(userId).deny,
-      ...p.getUserGroups(userId).flatMap(group => p.getGroupPermissions(group).deny),
-    ];
-    for (const permission of permissions) {
-      if (denied.some(pattern => pattern === "*" || pattern === permission ||
-          (pattern.endsWith(".*") && permission.startsWith(pattern.slice(0, -1)))))
-        throw new Error(`Review the deny rules for ${JSON.stringify(userId)} and ${permission}.`);
+  const checkDenials = () => {
+    for (const [userId, permissions] of grants) {
+      if (!bound && userId === service) continue;
+      const denied = [
+        ...p.getUserPermissions(userId).deny,
+        ...p.getUserGroups(userId).flatMap(group => p.getGroupPermissions(group).deny),
+      ];
+      for (const permission of permissions) {
+        if (denied.some(pattern => pattern === "*" || pattern === permission ||
+            (pattern.endsWith(".*") && permission.startsWith(pattern.slice(0, -1)))))
+          throw new Error(`Review the deny rules for ${JSON.stringify(userId)} and ${permission}.`);
+      }
     }
+  };
+  checkDenials();
+
+  const codexNeedsNativeTools = provider === "windline-codex" && !flags.includes("--native-tools");
+  if (guided) {
+    const line = guided.terminalLine;
+    const serviceAccount = bound
+      ? `Use existing ${line(bound)}`
+      : `Create ${line(service)} and bind it to ${principal}`;
+    out(guided, guided.ui.pc.bold("Review UI access"));
+    out(guided, guided.keyValues([
+      ["Core user", line(user)],
+      ["Inference provider", line(provider)],
+      ["Local sign-in issuer", issuer],
+      ["Agent service account", serviceAccount],
+      ["All three accounts", "Read and manage projects, create chat sessions, list models and run inference with the selected provider."],
+    ], "  "));
+    out(guided, flags.length ? "Optional capabilities" : "No optional capabilities selected.");
+    for (const { value, hint } of capabilities) {
+      if (!flags.includes(value)) continue;
+      const recipients = value === "--native-tools" || value === "--project-settings"
+        ? "All three accounts"
+        : "Core user and local sign-in issuer";
+      const effect = value === "--project-settings"
+        ? projectPlugins.length
+          ? `Read and override project settings for ${projectPlugins.join(", ")}.`
+          : "No supported project settings plugins are installed."
+        : hint;
+      out(guided, `  ${value} (${recipients}). ${effect}`);
+    }
+    out(guided, "Setup adds missing grants and keeps existing permissions.");
+    if (codexNeedsNativeTools)
+      out(guided, guided.badge("Codex requires --native-tools for chat. Rerun setup to select it.", "warning"));
+
+    if (!await guided.prompts.confirm("Apply these access changes?", false)) {
+      out(guided, "Setup cancelled. Run windline plugin ui setup to review your choices again.");
+      return 0;
+    }
+
+    // Other CLI invocations can change accounts while the review is open.
+    if (p.resolvePrincipal("plugin:localauth") !== issuer || p.resolvePrincipal(principal) !== bound ||
+        !p.getUser(user) || (bound ? p.listAuthAttachments(bound).length : p.getUser(service)))
+      throw new Error("Core accounts changed during setup. Run windline plugin ui setup again.");
+    checkDenials();
   }
 
   const actor = { token };
@@ -217,13 +265,19 @@ export async function setup({ args: inputArgs, context, token, cli }: PluginRunI
   const doneLine = `Configured access for ${JSON.stringify(user)} with ${provider}.`;
   out(cli, cli?.ui.color ? cli.ui.pc.green(cli.terminalLine(doneLine)) : doneLine);
   if (provider === "windline-codex") {
-    if (!flags.includes("--native-tools")) {
+    if (!guided && codexNeedsNativeTools) {
       const warn = "Codex requires --native-tools for chat.";
       out(cli, cli?.ui.color ? cli.ui.pc.yellow(warn) : warn);
     }
     out(cli, "Codex also requires these operator config values before restarting Windline.");
     out(cli, cli?.ui.color ? cli.ui.pc.cyan("windline config set windline-agent allowUnmediatedNativeTools true") : "windline config set windline-agent allowUnmediatedNativeTools true");
     out(cli, cli?.ui.color ? cli.ui.pc.cyan("windline config set windline-codex allowNativeTools true") : "windline config set windline-codex allowNativeTools true");
+  }
+  if (guided) {
+    if (!p.listAuthAttachments(user).some(({ provider }) => provider === "localauth")) {
+      out(guided, `To enable local sign-in for ${guided.terminalLine(JSON.stringify(user))}, run windline plugin localauth user attach and choose this Core user.`);
+    }
+    out(guided, "Start Windline with windline runtime start if needed, then open the UI and sign in.");
   }
   return 0;
 }
